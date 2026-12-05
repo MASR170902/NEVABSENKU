@@ -1,0 +1,8 @@
+.git
+.env
+.env.*
+node_modules
+legacy-export*.json
+docs
+scripts/test-*
+tests

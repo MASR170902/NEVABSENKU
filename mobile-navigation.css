@@ -1,0 +1,174 @@
+/* NEV Absenku — responsive navigation shared by all roles. */
+#nevBottomNav{display:none}
+#nevBottomNav[hidden]{display:none!important}
+#nevSidebarScrim{display:block;position:fixed;inset:0;z-index:1100;border:0;padding:0;background:rgba(15,23,42,.48);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+#nevSidebarScrim[hidden]{display:none!important}
+
+/* Sidebar: use the existing page routes; disabled entries are informational only. */
+#sidebarMenu .menu-item{
+  width:100%;min-height:44px;border:0;background:transparent;text-align:left;
+  font-family:inherit;cursor:pointer;transition:background .18s ease,color .18s ease;
+}
+#sidebarMenu .menu-item span{min-width:0;overflow-wrap:anywhere}
+#sidebarMenu .menu-item:focus-visible{outline:2px solid #e50914;outline-offset:2px}
+#sidebarMenu .menu-title{padding-top:17px;padding-bottom:9px}
+#sidebarMenu .menu-item.active{background:rgba(229,9,20,.18);border-left:3px solid #e50914;padding-left:11px}
+#sidebarMenu .menu-item.is-disabled,
+#sidebarMenu .menu-item:disabled{opacity:.48;cursor:not-allowed;transform:none}
+#sidebarMenu .menu-coming-soon{margin-left:auto;padding:3px 7px;border-radius:20px;background:#343434;color:#cbd5e1;font-size:9px;font-weight:700;white-space:nowrap}
+.sidebar-bottom{padding-bottom:max(15px,env(safe-area-inset-bottom))}
+.user-mini{min-width:0}
+.user-mini-info{overflow:hidden}
+
+/* Distinguish the three role dashboards without changing their existing components. */
+#app[data-role="STAF"] #page-staf-dashboard .welcome{background:linear-gradient(125deg,#151515 0%,#292020 100%)}
+#app[data-role="HRD"] #page-hrd-dashboard .welcome{background:linear-gradient(125deg,#151515 0%,#252a35 100%)}
+#app[data-role="KOOR KP"] #page-koor-dashboard .welcome{background:linear-gradient(125deg,#151515 0%,#30251f 100%)}
+#app[data-role="STAF"] #page-staf-dashboard .stat-card,
+#app[data-role="HRD"] #page-hrd-dashboard .stat-card,
+#app[data-role="KOOR KP"] #page-koor-dashboard .stat-card{transition:transform .18s ease,box-shadow .18s ease}
+#app[data-role="STAF"] #page-staf-dashboard .stat-card:hover,
+#app[data-role="HRD"] #page-hrd-dashboard .stat-card:hover,
+#app[data-role="KOOR KP"] #page-koor-dashboard .stat-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(15,23,42,.08)}
+
+@media(max-width:800px){
+  html{-webkit-text-size-adjust:100%}
+  body{overflow-x:hidden}
+  .main,.content,.page,.section-card,.card,.grid-2,.grid-3,.stats,.table-wrapper{min-width:0}
+  .sidebar{z-index:1200;height:100dvh;max-height:100dvh;overflow-y:auto;overscroll-behavior:contain}
+  body.nev-sidebar-open .sidebar{width:min(300px,86vw);padding-bottom:env(safe-area-inset-bottom);box-shadow:14px 0 38px rgba(0,0,0,.24)}
+  body.nev-sidebar-open .sidebar-menu{padding-top:12px;padding-bottom:18px}
+  #sidebar .menu-item{min-height:46px}
+  #sidebar .menu-title{font-size:10px;letter-spacing:1.15px}
+  .mobile-menu{
+    width:44px;height:44px;min-width:44px;flex:0 0 44px;
+    display:inline-flex;align-items:center;justify-content:center;
+    border-radius:12px;touch-action:manipulation;
+  }
+  .mobile-menu[aria-expanded="true"]{color:#e50914;background:rgba(229,9,20,.08)}
+  .topbar{position:sticky;top:0;z-index:100;min-height:66px;height:auto;padding:10px 14px;gap:10px}
+  .topbar>div:first-child{min-width:0}
+  .topbar-title{min-width:0}
+  .topbar-title h2,#pageTitle{font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+  .topbar-title p{line-height:1.4}
+  #currentDate{max-width:38%;text-align:right;line-height:1.35}
+  .content{padding:12px;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .section-card{margin-bottom:14px}
+  .section-header{gap:10px;align-items:flex-start;flex-wrap:wrap}
+  .section-header>*{min-width:0}
+  .welcome{overflow:hidden;padding:22px 18px;border-radius:16px}
+  .welcome h1{font-size:23px}
+  .stats{align-items:stretch}
+  .stat-card{min-width:0}
+  .stat-card h3{overflow-wrap:anywhere}
+  .table-wrapper{
+    display:block;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;
+    -webkit-overflow-scrolling:touch;scrollbar-width:thin;border-radius:10px;
+  }
+  .table-wrapper table{min-width:680px}
+  .table-wrapper th,.table-wrapper td{white-space:nowrap}
+  .table-wrapper td:first-child{white-space:normal;min-width:130px}
+  .form-grid,.filter-grid{min-width:0}
+  .form-control,input,select,textarea{max-width:100%;min-width:0;font-size:16px}
+  .btn,button{touch-action:manipulation}
+  .btn:not(.icon-btn),.qr-actions .btn,.modal-footer .btn{min-height:44px}
+  .modal{z-index:1500;padding:8px;align-items:flex-end}
+  .modal-box{width:100%;max-width:100%;max-height:min(92dvh,900px);overflow-y:auto;overscroll-behavior:contain;margin:0;border-radius:18px 18px 12px 12px}
+  .modal-body{overflow:visible}
+  .modal-footer{position:sticky;bottom:0;background:inherit;gap:8px;flex-wrap:wrap}
+  .modal-footer .btn{flex:1 1 120px}
+  /* Badge sync memiliki inline z-index 9999; pindahkan di atas bottom nav dan turunkan stacking agar tidak menangkap tap. */
+  #cloudBadge{bottom:calc(82px + env(safe-area-inset-bottom))!important;right:10px!important;left:auto!important;z-index:800!important;max-width:calc(100vw - 20px);font-size:10px!important;padding:7px 10px!important}
+  .toast-container{z-index:2000;left:10px;right:10px;bottom:calc(82px + env(safe-area-inset-bottom))}
+  .toast{width:100%;min-width:0;overflow-wrap:anywhere}
+  .office-map{height:min(52dvh,340px)}
+  .selfie-frame{max-width:min(100%,420px)}
+  img,video,canvas{max-width:100%}
+
+  #nevBottomNav{
+    position:fixed;left:0;right:0;bottom:0;z-index:900;
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:3px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));
+    min-height:68px;background:rgba(255,255,255,.97);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    border-top:1px solid #e5e7eb;box-shadow:0 -8px 24px rgba(0,0,0,.08);
+  }
+  #nevBottomNav .nev-nav-item{
+    min-width:0;min-height:52px;border:0;background:transparent;color:#777;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:5px;border-radius:12px;padding:6px 2px;
+    font:650 10px/1.2 Inter,Arial,sans-serif;cursor:pointer;
+    -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  }
+  #nevBottomNav .nev-nav-item i{font-size:18px;line-height:1}
+  #nevBottomNav .nev-nav-item span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #nevBottomNav .nev-nav-item.is-active{color:#e50914;background:rgba(229,9,20,.075)}
+  #nevBottomNav .nev-nav-item:focus-visible{outline:2px solid #e50914;outline-offset:-2px}
+  #nevBottomNav .nev-nav-item:active:not(:disabled){background:rgba(229,9,20,.12)}
+  #nevBottomNav .nev-nav-item:disabled{opacity:.38;cursor:not-allowed}
+}
+
+@media(max-width:550px){
+  #nevBottomNav{gap:1px;padding-left:5px;padding-right:5px}
+  #nevBottomNav .nev-nav-item{font-size:9px;border-radius:10px}
+  #nevBottomNav .nev-nav-item i{font-size:17px}
+  .content{padding:10px;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  .welcome{padding:18px 15px}
+  .welcome h1{font-size:21px}
+  .section-card{padding:13px;border-radius:14px}
+  .stats{gap:8px}
+  .stat-card{padding:11px;border-radius:13px}
+  .stat-card h3{font-size:19px}
+  .stat-card p{font-size:11px;line-height:1.35}
+  .stat-icon{width:38px;height:38px}
+  .modal{padding:0}
+  .modal-box{max-height:94dvh;border-radius:18px 18px 0 0}
+  .modal-header,.modal-body,.modal-footer{padding-left:15px;padding-right:15px}
+}
+
+@media(max-width:360px){
+  .content{padding-left:8px;padding-right:8px}
+  .topbar{padding-left:8px;padding-right:8px}
+  .topbar-title h2,#pageTitle{font-size:15px}
+  #currentDate{display:none}
+  .stats{gap:6px}
+  .stat-card{padding:9px}
+  .section-card{padding:11px}
+}
+
+@media(min-width:801px){
+  #nevBottomNav{display:none!important}
+  #nevSidebarScrim{display:none!important}
+}
+
+@media(prefers-reduced-motion:reduce){
+  #sidebarMenu .menu-item,#nevBottomNav .nev-nav-item,
+  #app[data-role] .stat-card{transition:none!important}
+}
+
+/* STAF Mobile uses the bottom navigation only; keep the desktop sidebar for HRD/KOOR KP unchanged. */
+@media(max-width:800px){
+  #app[data-role="STAF"] #sidebar,
+  #app[data-role="STAF"] .mobile-menu{
+    display:none!important;
+  }
+  #app[data-role="STAF"] #sidebar.open{
+    transform:translateX(-110%)!important;
+    visibility:hidden!important;
+    pointer-events:none!important;
+  }
+}
+
+/* Never show the authenticated mobile footer while the login screen is visible. */
+body.nev-login-visible #nevBottomNav,
+body.nev-login-visible #nevSidebarScrim{
+  display:none!important;
+}
+
+/* STAF Mobile: remove the app-level page header on every authenticated staff page.
+   Desktop and all HRD/KOOR KP headers remain unchanged. */
+@media (max-width:800px){
+  #app[data-role="STAF"] > .main > .topbar{
+    display:none!important;
+  }
+}

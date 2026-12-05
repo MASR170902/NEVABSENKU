@@ -1,0 +1,17 @@
+{
+  "name": "nev-absenku",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "db:import": "node scripts/import-legacy-json.mjs",
+    "test": "node scripts/check-inline-js.mjs && node scripts/test-audit-regressions.mjs && node scripts/test-attendance-performance.mjs && node scripts/test-mobile-navigation.mjs && node scripts/test-notifications.mjs && node scripts/test-data-epoch-reset.mjs && node scripts/test-dead-letter-retry.mjs && node scripts/test-sync-storage-integrity.mjs && node scripts/test-sync-queue-diagnostics.mjs",
+    "test:browser": "node scripts/test-responsive-layout.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "mysql2": "^3.14.4"
+  }
+}

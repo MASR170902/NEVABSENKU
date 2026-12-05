@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 465 465" role="img" aria-labelledby="title desc">
+  <title id="title">NEV network symbol</title>
+  <desc id="desc">Geometric white network mark with four red connection nodes on a black circular background.</desc>
+  <circle cx="232.5" cy="232.5" r="232.5" fill="#050505"/>
+  <g fill="none" stroke="#f4f6ff" stroke-width="11" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M75 180 L165 78 L290 78"/>
+    <path d="M290 78 L390 180 L300 278 L162 278 L75 180"/>
+    <path d="M165 78 L165 278"/>
+    <path d="M165 78 L300 278"/>
+    <path d="M290 78 L290 278"/>
+  </g>
+  <g fill="#ed1c2e">
+    <circle cx="75" cy="180" r="14"/>
+    <circle cx="290" cy="78" r="14"/>
+    <circle cx="390" cy="180" r="14"/>
+    <circle cx="162" cy="278" r="14"/>
+  </g>
+</svg>

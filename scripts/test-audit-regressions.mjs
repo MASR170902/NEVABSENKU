@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const html = fs.readFileSync("index.html", "utf8");
+const backend = fs.readFileSync("server/index.mjs", "utf8");
+const cloud = fs.readFileSync("cloud-sync.js", "utf8");
+
+const alphaStart = html.indexOf("function isAlphaEligibleSession(s){");
+const alphaEnd = html.indexOf("\n}", alphaStart);
+assert.notEqual(alphaStart, -1, "Alpha helper exists");
+assert.notEqual(alphaEnd, -1, "Alpha helper closes");
+const alphaContext = {
+  isDraftKoorSession: session => session.draft === true,
+  isSessionEnded: session => session.ended === true,
+  isDeactivatedSession: session => session.deactivated === true
+};
+vm.runInNewContext(html.slice(alphaStart, alphaEnd + 2), alphaContext);
+assert.equal(alphaContext.isAlphaEligibleSession({ draft: true, ended: true }), false);
+assert.equal(alphaContext.isAlphaEligibleSession({ ended: false, deactivated: false }), false);
+assert.equal(alphaContext.isAlphaEligibleSession({ ended: true }), true);
+assert.equal(alphaContext.isAlphaEligibleSession({ deactivated: true }), true);
+
+assert.doesNotMatch(backend, /script\.google\.com/);
+assert.match(backend, /async function actorFor\(body\)/);
+assert.match(backend, /password_fingerprint/);
+assert.match(backend, /async function visibleAll\(actor\)/);
+assert.match(backend, /token: null, geoLat: null, geoLng: null, geoRadius: null/);
+assert.match(backend, /async function addAttendance\(actor, data\)/);
+assert.match(backend, /if \(session\.active !== true \|\| session\.attendanceSubmitted === true\)/);
+assert.match(backend, /String\(data\.token\) !== String\(session\.token\)/);
+assert.match(backend, /distanceMeters\(lat, lng, target\.lat, target\.lng\)/);
+assert.match(backend, /if \(action === "getDocuments"\)/);
+assert.match(backend, /if \(actor\.role !== "HRD"\) throw apiError\("Hanya HRD yang dapat mengelola dokumen\."/);
+assert.match(backend, /if \(!old \|\| old\.status !== "Menunggu"\) \{ skipped\+\+; continue; \}/);
+assert.match(backend, /function verifyPassword/);
+assert.match(backend, /crypto\.timingSafeEqual/);
+assert.match(backend, /const requestedRole = String\(body\.data\?\.role \|\| ""\)\.trim\(\)/);
+assert.match(backend, /requestedRole && requestedRole !== user\.role/);
+assert.match(backend, /if \(actor\.role !== "STAF"\) throw apiError\("Fitur foto profil ini khusus akun STAF\."/);
+assert.match(backend, /verifyPassword\(data\.newPassword, actor\.passwordHash\)/);
+assert.match(backend, /DOCUMENT_CATEGORIES\.includes\(String\(data\.category\)\)/);
+assert.match(backend, /if \(existingDoc\.status !== "active"\) throw apiError\("Pulihkan dokumen sebelum mengganti file\."\)/);
+assert.match(backend, /if \(doc\.status !== "active"\) throw apiError\("Pulihkan dokumen sebelum mengedit\."\)/);
+assert.match(backend, /\.sort\(\(left, right\) => String\(right\.updatedAt/);
+assert.match(backend, /await audit\(actor, "DOCUMENT_DOWNLOAD"/);
+assert.match(backend, /await audit\(actor, "profile\.photo\.update"/);
+assert.match(backend, /if \(action === "getDatabaseBackupSnapshot"\) return createBackupSnapshot\(actor\)/);
+assert.match(backend, /if \(actor\.role !== "HRD"\) throw apiError\("Hanya HRD yang dapat membuat backup database\."/);
+assert.match(backend, /"database\.backup\.sql"/);
+assert.match(backend, /"--single-transaction", "--quick", "--hex-blob"/);
+assert.match(backend, /"Cache-Control": "no-store"/);
+assert.match(backend, /mode: 0o600/);
+assert.match(html, /id="hrdDatabaseBackupCard" class="section-card hidden"/);
+assert.match(html, /backup\.classList\.toggle\("hidden", currentUser\.role!=="HRD"\)/);
+assert.match(html, /async function downloadSqlDatabaseBackup\(button\)/);
+assert.match(html, /async function downloadExcelDatabaseSnapshot\(button\)/);
+
+const fetchStart = cloud.indexOf("async function fetchCloudText(url,options,timeoutMs){");
+const fetchEnd = cloud.indexOf("\nfunction cloudPayload", fetchStart);
+assert.ok(fetchStart >= 0 && fetchEnd > fetchStart, "timeout-protected fetch helper exists");
+const fetchHelper = cloud.slice(fetchStart, fetchEnd);
+const timeoutContext = {
+  AbortController,
+  setTimeout,
+  clearTimeout,
+  fetch: (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+  })
+};
+vm.runInNewContext(fetchHelper, timeoutContext);
+await assert.rejects(
+  timeoutContext.fetchCloudText("/api", { method: "POST" }, 5),
+  error => /melewati batas 1 detik/.test(error.message) && error.retryable === true
+);
+assert.match(cloud, /const CLOUD_API_URL = "\/api"/);
+assert.doesNotMatch(cloud, /CLOUD_SCRIPT_URL|script\.google\.com/);
+
+console.log("PASS: role privacy, API authentication, attendance checks, MariaDB media access, HRD-only backups, and request timeouts.");

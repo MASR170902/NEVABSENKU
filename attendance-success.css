@@ -1,0 +1,169 @@
+/* NEV Absenku — modal konfirmasi presensi berhasil. */
+.attendance-success-overlay{
+  position:fixed;
+  inset:0;
+  z-index:3200;
+  display:grid;
+  place-items:center;
+  padding:20px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  background:rgba(12,14,20,.78);
+  -webkit-backdrop-filter:blur(2px);
+  backdrop-filter:blur(2px);
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .2s ease,visibility .2s ease;
+}
+.attendance-success-overlay.is-visible{
+  opacity:1;
+  visibility:visible;
+}
+.attendance-success-card{
+  width:min(100%,585px);
+  max-height:min(90dvh,760px);
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:0;
+  margin:auto;
+  padding:42px clamp(22px,5vw,34px) 30px;
+  border-radius:28px;
+  background:#fff;
+  color:#20232b;
+  text-align:center;
+  box-shadow:0 26px 80px rgba(0,0,0,.28);
+  transform:translateY(12px) scale(.985);
+  transition:transform .24s cubic-bezier(.2,.75,.25,1);
+}
+.attendance-success-overlay.is-visible .attendance-success-card{
+  transform:translateY(0) scale(1);
+}
+.attendance-success-card h2{
+  margin:0;
+  color:#252832;
+  font-size:clamp(22px,4vw,28px);
+  font-weight:800;
+  line-height:1.25;
+  letter-spacing:-.025em;
+}
+.attendance-success-icon-wrap{
+  position:relative;
+  width:164px;
+  height:164px;
+  display:grid;
+  place-items:center;
+  margin:25px 0 23px;
+}
+.attendance-success-icon-wrap::before{
+  content:"";
+  position:absolute;
+  inset:7px;
+  border:1px dashed rgba(5,190,133,.34);
+  border-radius:50%;
+  animation:attendance-success-orbit 18s linear infinite;
+}
+.attendance-success-icon-wrap::after{
+  content:"";
+  position:absolute;
+  width:9px;
+  height:9px;
+  top:9px;
+  right:22px;
+  border-radius:50%;
+  background:#16c997;
+  box-shadow:-126px 78px 0 -2px #16c997,-12px 139px 0 -2px #16c997;
+}
+.attendance-success-emblem{
+  position:relative;
+  z-index:1;
+  width:132px;
+  height:132px;
+  display:grid;
+  place-items:center;
+  clip-path:polygon(50% 0%,61% 7%,74% 4%,82% 15%,95% 24%,90% 38%,100% 50%,90% 62%,95% 76%,82% 85%,74% 96%,61% 93%,50% 100%,39% 93%,26% 96%,18% 85%,5% 76%,10% 62%,0% 50%,10% 38%,5% 24%,18% 15%,26% 4%,39% 7%);
+  background:linear-gradient(145deg,#16c997 0%,#06b982 100%);
+  color:#fff;
+  filter:drop-shadow(0 9px 15px rgba(5,185,128,.22));
+}
+.attendance-success-emblem i{
+  font-size:58px;
+  font-weight:900;
+}
+.attendance-success-message{
+  margin:0;
+  color:#4d515b;
+  font-size:clamp(15px,3.5vw,18px);
+  font-weight:500;
+  line-height:1.55;
+}
+.attendance-success-detail{
+  width:100%;
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  margin:18px 0 0;
+  padding:13px 14px;
+  border-radius:13px;
+  background:#f6f7f9;
+}
+.attendance-success-detail strong{
+  color:#333844;
+  font-size:14px;
+  font-weight:750;
+}
+.attendance-success-detail span{
+  color:#7a818d;
+  font-size:12px;
+  line-height:1.45;
+}
+.attendance-success-done{
+  width:100%;
+  min-height:58px;
+  margin-top:22px;
+  padding:14px 20px;
+  border:0;
+  border-radius:14px;
+  background:linear-gradient(100deg,#e50914 0%,#c80b16 100%);
+  color:#fff;
+  font-family:inherit;
+  font-size:16px;
+  font-weight:800;
+  line-height:1.2;
+  cursor:pointer;
+  box-shadow:0 7px 17px rgba(197,12,23,.17);
+  transition:transform .15s ease,filter .15s ease,box-shadow .15s ease;
+}
+.attendance-success-done:hover{
+  filter:brightness(1.04);
+  box-shadow:0 9px 20px rgba(197,12,23,.24);
+}
+.attendance-success-done:active{transform:scale(.985)}
+.attendance-success-done:focus-visible{
+  outline:3px solid rgba(229,9,20,.32);
+  outline-offset:3px;
+}
+@keyframes attendance-success-orbit{
+  to{transform:rotate(360deg)}
+}
+@media(max-width:600px){
+  .attendance-success-overlay{padding:16px}
+  .attendance-success-card{
+    width:100%;
+    padding:32px 22px 22px;
+    border-radius:24px;
+  }
+  .attendance-success-icon-wrap{
+    width:146px;
+    height:146px;
+    margin:22px 0 19px;
+  }
+  .attendance-success-emblem{width:118px;height:118px}
+  .attendance-success-emblem i{font-size:52px}
+  .attendance-success-done{min-height:56px;margin-top:19px}
+}
+@media(prefers-reduced-motion:reduce){
+  .attendance-success-overlay,.attendance-success-card,.attendance-success-done{transition:none}
+  .attendance-success-icon-wrap::before{animation:none}
+}

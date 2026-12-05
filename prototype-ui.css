@@ -1,0 +1,71 @@
+/* NEV Absenku — first production UI layer inspired by the approved prototype.
+   Presentation-only: do not change routing, auth, data, or attendance behavior. */
+:root{
+  --nev-ui-red:#E50914;
+  --nev-ui-red-dark:#B80710;
+  --nev-ui-red-soft:#FFF1F2;
+  --nev-ui-sidebar:#1E1E2D;
+  --nev-ui-sidebar-hover:#2B2B40;
+  --nev-ui-surface:#FFFFFF;
+  --nev-ui-canvas:#F3F4F6;
+  --nev-ui-border:#E5E7EB;
+  --nev-ui-text:#1F2937;
+  --nev-ui-muted:#6B7280;
+  --nev-ui-radius:16px;
+}
+body{background:var(--nev-ui-canvas)}
+#app{color:var(--nev-ui-text)}
+#sidebar{background:var(--nev-ui-sidebar)}
+#sidebar .menu-item{border-radius:10px}
+#sidebar .menu-item.active{
+  background:rgba(229,9,20,.2);
+  border-left:3px solid var(--nev-ui-red);
+}
+#sidebar .menu-item:focus-visible,
+#nevBottomNav .nev-nav-item:focus-visible,
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible{
+  outline:2px solid var(--nev-ui-red);
+  outline-offset:2px;
+}
+.topbar{background:rgba(255,255,255,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.section-card,.stat-card,.modal-box{
+  border-radius:var(--nev-ui-radius);
+}
+.section-card{
+  border:1px solid var(--nev-ui-border);
+  box-shadow:0 3px 14px rgba(15,23,42,.035);
+}
+.welcome{
+  border-radius:18px;
+  box-shadow:0 8px 24px rgba(15,23,42,.08);
+}
+.stat-card{
+  border:1px solid #EEF0F3;
+  box-shadow:0 2px 8px rgba(15,23,42,.025);
+}
+.btn{border-radius:11px;transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease}
+.btn-primary{background:var(--nev-ui-red)}
+.btn-primary:hover{background:var(--nev-ui-red-dark)}
+.form-control{border-radius:11px}
+.form-control:focus{
+  border-color:var(--nev-ui-red);
+  box-shadow:0 0 0 3px rgba(229,9,20,.1);
+}
+#nevBottomNav{
+  background:rgba(255,255,255,.97);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+  border-top-color:#E5E7EB;
+}
+#nevBottomNav .nev-nav-item.is-active{color:var(--nev-ui-red)}
+.toast-container{max-width:min(420px,calc(100vw - 24px))}
+@media(max-width:800px){
+  .content{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  .section-card{box-shadow:0 2px 12px rgba(15,23,42,.035)}
+  .welcome{border-radius:16px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}

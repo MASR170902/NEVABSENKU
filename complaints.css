@@ -1,0 +1,42 @@
+/* Complaint form and HRD inbox — responsive, scoped to complaint pages. */
+.complaints-page{display:grid;gap:16px;max-width:1100px;margin:0 auto}
+.complaint-form-card,.complaints-page>.section-card{min-width:0}
+.complaint-privacy-note{display:flex;align-items:flex-start;gap:8px;margin:4px 0 14px;color:#687386;font-size:12px;line-height:1.5}
+.complaint-privacy-note i{color:#16834a;margin-top:2px}
+.complaint-filter{display:flex;align-items:center;gap:12px;max-width:420px;margin:8px 0 18px}
+.complaint-filter label{flex:0 0 auto;font-size:13px;font-weight:700;color:#394150}
+.complaint-filter select{max-width:230px}
+.complaint-list{display:grid;gap:12px;min-width:0}
+.complaint-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:28px 16px;border:1px dashed #dce1e9;border-radius:15px;background:#fafbfc;color:#788191;text-align:center;font-size:13px}
+.complaint-empty>i{font-size:23px;color:#9aa3b2}
+.complaint-empty strong{color:#343b49;font-size:14px}
+.complaint-error{color:#b4232d;border-color:#f1c4c8;background:#fff7f7}
+.complaint-ticket{min-width:0;padding:16px;border:1px solid #e8ebf1;border-radius:16px;background:#fff;box-shadow:0 3px 12px rgba(20,28,44,.035)}
+.complaint-ticket-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.complaint-ticket-heading>div{min-width:0}
+.complaint-ticket h4{margin:7px 0 5px;color:#202532;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.complaint-ticket small{display:block;margin-top:4px;color:#7b8492;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.complaint-category{display:inline-flex;padding:4px 8px;border-radius:20px;background:#f2f4f8;color:#566174;font-size:10px;font-weight:750}
+.complaint-status{display:inline-flex;flex:0 0 auto;padding:6px 9px;border-radius:20px;font-size:10px;font-weight:800}
+.complaint-status.waiting{background:#fff4df;color:#946200}
+.complaint-status.processing{background:#eaf2ff;color:#245fc1}
+.complaint-status.completed{background:#e8f7ee;color:#16713c}
+.complaint-status.rejected{background:#fff0f0;color:#b4232d}
+.complaint-ticket-message{margin:14px 0 0;padding:12px;border-radius:12px;background:#f8f9fb;color:#394150;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.complaint-response{margin-top:12px;padding:12px;border-left:3px solid #258452;border-radius:0 12px 12px 0;background:#f0faf4}
+.complaint-response>strong{color:#176c3d;font-size:12px}
+.complaint-response p{margin:7px 0 0;color:#334b3d;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.complaint-awaiting{margin-top:11px;color:#8892a1;font-size:11px}
+.complaint-review-form{display:grid;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid #edf0f4}
+.complaint-review-form label{display:grid;gap:6px;color:#394150;font-size:12px;font-weight:700}
+.complaint-review-form textarea{min-height:86px;resize:vertical}
+.complaint-review-save{justify-self:start;min-height:42px}
+@media(max-width:640px){
+ .complaints-page{gap:12px}
+ .complaint-filter{align-items:stretch;flex-direction:column;gap:6px;max-width:none}
+ .complaint-filter select{max-width:none;width:100%}
+ .complaint-ticket{padding:13px;border-radius:14px}
+ .complaint-ticket-heading{gap:8px}
+ .complaint-ticket h4{font-size:14px}
+ .complaint-review-save{width:100%}
+}

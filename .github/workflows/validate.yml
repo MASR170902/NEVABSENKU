@@ -1,0 +1,77 @@
+name: Static validation
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-check:
+    name: Check browser JavaScript syntax
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+
+      - name: Check standalone JavaScript files
+        run: |
+          node --check responsive-navigation.js
+          node --check documents.js
+          node --check scripts/test-mobile-navigation.mjs
+          node --check scripts/test-responsive-layout.mjs
+          node --check cloud-sync.js
+          node --check geo-selfie.js
+          node --check sp-warning.js
+          node --check notifications.js
+          node --check scripts/test-notifications.mjs
+          node --check staff-evaluation.js
+          node --check staff-mobile.js
+          node --check complaints.js
+          node --check priority-suite.js
+          node --check server/index.mjs
+          node --check scripts/import-legacy-json.mjs
+
+      - name: Check inline JavaScript in index.html
+        run: node scripts/check-inline-js.mjs
+
+      - name: Test role-aware mobile navigation
+        run: node scripts/test-mobile-navigation.mjs
+
+      - name: Test notification center
+        run: node scripts/test-notifications.mjs
+
+      - name: Test QR attendance performance and safety
+        run: node scripts/test-attendance-performance.mjs
+
+      - name: Test non-destructive local data migration
+        run: node scripts/test-data-epoch-reset.mjs
+
+      - name: Test idempotent dead-letter recovery
+        run: node scripts/test-dead-letter-retry.mjs
+      - name: Test corrupted sync storage preservation
+        run: node scripts/test-sync-storage-integrity.mjs
+
+      - name: Test sync queue diagnostics
+        run: node scripts/test-sync-queue-diagnostics.mjs
+
+      - name: Test audit regression fixes
+        run: node scripts/test-audit-regressions.mjs
+      - name: Test responsive browser layouts
+        run: node scripts/test-responsive-layout.mjs
+

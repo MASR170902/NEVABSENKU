@@ -1,0 +1,75 @@
+/* NEV Absenku — desktop/tablet layout refinements.
+ * Keeps the existing fixed sidebar and current page/component markup.
+ */
+@media(min-width:801px){
+  :root{--sidebar:260px}
+  html,body{min-width:320px}
+  body{overflow-x:hidden}
+  #app{min-width:0}
+  #app>.sidebar{
+    width:var(--sidebar);min-width:var(--sidebar);
+    z-index:110;overflow:hidden;
+  }
+  #app>.sidebar .sidebar-menu{
+    min-height:0;overscroll-behavior:contain;
+    scrollbar-width:thin;scrollbar-color:#414141 transparent;
+  }
+  #app>.main{
+    width:calc(100% - var(--sidebar));min-width:0;
+    margin-left:var(--sidebar);
+  }
+  #app .topbar{
+    min-height:76px;height:auto;padding:14px clamp(22px,2.2vw,38px);
+    gap:20px;
+  }
+  #app .topbar>div:first-child{min-width:0}
+  #app .topbar-title{min-width:0}
+  #app .topbar-title h2,#app #pageTitle{overflow-wrap:anywhere}
+  #app #currentDate{flex:0 0 auto;max-width:42%;text-align:right;line-height:1.45}
+  #app .content{
+    width:100%;max-width:1800px;min-width:0;
+    margin:0 auto;padding:clamp(22px,2.1vw,38px);
+  }
+  #app .page,#app .section-card,#app .stat-card,
+  #app .grid-2,#app .grid-3,#app .stats,
+  #app .settings-grid,#app .qr-layout{min-width:0}
+  #app .section-card{overflow:visible}
+  #app .section-header{min-width:0}
+  #app .section-header>div{min-width:0}
+  #app .stats{gap:clamp(12px,1.1vw,20px)}
+  #app .stats.stats-5{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+  #app .stat-card{height:100%}
+  #app .grid-2,#app .grid-3{gap:clamp(14px,1.4vw,24px)}
+  #app .table-wrapper{
+    display:block;width:100%;max-width:100%;
+    overflow-x:auto;overflow-y:hidden;
+    -webkit-overflow-scrolling:touch;scrollbar-width:thin;
+  }
+  #app .table-wrapper table{width:100%;min-width:620px}
+  #app .table-wrapper th,#app .table-wrapper td{vertical-align:middle}
+  #app .form-control{max-width:100%;min-width:0}
+  #app input,#app select,#app textarea{min-width:0}
+  #app .modal{padding:24px}
+  #app .modal-box{max-height:min(88vh,960px);overflow:auto}
+  #app canvas,#app svg,#app video,#app img{max-width:100%}
+}
+
+@media(min-width:801px) and (max-width:1100px){
+  #app .content{padding:22px 18px}
+  #app .topbar{padding:12px 18px}
+  #app .grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app .settings-grid{grid-template-columns:minmax(0,1fr)}
+  #app .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app .qr-layout{grid-template-columns:minmax(0,1fr)}
+  #app .stats.stats-5{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+}
+
+@media(min-width:1440px){
+  #app .content{padding:34px clamp(30px,2vw,42px)}
+  #app .topbar{min-height:82px}
+  #app .section-card{padding:24px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  #app .sidebar,#app .menu-item,#app .stat-card{scroll-behavior:auto;transition:none!important}
+}
