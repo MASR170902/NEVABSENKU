@@ -567,7 +567,10 @@ async function authenticate(body) {
   if (!user || !verifyPassword(password, user.password_hash) ||
       (requestedRole && requestedRole !== user.role)) {
     await recordLoginFailure(key);
-    return { ok: false, error: "Username, password, atau role tidak sesuai." };
+    return {
+      ok: false,
+      error: requestedRole ? "Username, password, atau role tidak sesuai." : "Username atau password tidak sesuai."
+    };
   }
   await pool.execute("DELETE FROM login_attempts WHERE username_key = ?", [key]);
   const authToken = await createAuthSession(user);

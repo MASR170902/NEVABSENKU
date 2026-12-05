@@ -85,7 +85,7 @@ try{
           const data=payload.data||{};
           const qaRoles={"qa-staf":"STAF","qa-hrd":"HRD","qa-koor":"KOOR KP"};
           const role=qaRoles[data.username];
-          if(!role || data.password!=="qa" || data.role!==role){
+          if(!role || data.password!=="qa" || (data.role && data.role!==role)){
             return route.fulfill({status:200,contentType:"application/json",headers:{"Access-Control-Allow-Origin":"*"},body:JSON.stringify({ok:false,error:"Kredensial QA tidak valid."})});
           }
           mockUser={id:"RESPONSIVE-QA-"+role.replace(/\s/g,"-"),username:data.username,name:"Responsive QA",role,division:role==="HRD"?null:"Network"};
@@ -112,9 +112,28 @@ try{
     await page.waitForFunction(()=>typeof window.login==="function" && typeof window.showPage==="function");
     await page.waitForTimeout(80);
     const isMobile=viewport.width<=800;
-    assert.equal(await page.locator("#loginScreen .login-box").count(),1,viewport.width+"px login must use the original split-panel layout");
-    assert.equal(await page.locator("#loginScreen .role-btn").count(),3,viewport.width+"px login must offer all three account roles");
+    assert.equal(await page.locator("#loginScreen.nev-login-screen .nev-login-layout").count(),1,viewport.width+"px login must use the refreshed centered layout");
+    assert.equal(await page.locator("#loginScreen .nev-login-brand").count(),1,viewport.width+"px login must display the brand header");
+    assert.equal(await page.locator("#loginScreen .nev-login-card").count(),1,viewport.width+"px login must display the login card");
+    assert.equal(await page.locator("#loginScreen .role-btn").count(),0,viewport.width+"px login must resolve role from account credentials without role buttons");
+    const loginMetrics=await page.evaluate(()=>{
+      const screen=document.getElementById("loginScreen");
+      const card=screen?.querySelector(".nev-login-card");
+      const btn=document.getElementById("loginSubmitBtn");
+      const cr=card?.getBoundingClientRect();
+      const br=btn?.getBoundingClientRect();
+      return {
+        overflowX:document.documentElement.scrollWidth>window.innerWidth+1,
+        cardTop:cr?.top??0,
+        cardBottom:cr?.bottom??0,
+        btnBottom:br?.bottom??0,
+        vh:window.innerHeight
+      };
+    });
+    assert.equal(loginMetrics.overflowX,false,viewport.width+"px login screen must not overflow horizontally");
     if(isMobile){
+      assert.ok(loginMetrics.cardTop>=0 && loginMetrics.cardBottom<=loginMetrics.vh+1,viewport.width+"px mobile login card must fit within viewport");
+      assert.ok(loginMetrics.btnBottom<=loginMetrics.vh+1,viewport.width+"px mobile login button must fit within viewport");
       assert.equal(await page.locator("#nevBottomNav").evaluate(el=>el.hidden || getComputedStyle(el).display==="none"),true,viewport.width+"px mobile footer must be hidden on login screen");
     }
 
@@ -127,8 +146,7 @@ try{
 
     for(const entry of roles){
       const qaUsername={"STAF":"qa-staf","HRD":"qa-hrd","KOOR KP":"qa-koor"}[entry.role];
-      await page.locator('.role-btn[data-role="'+entry.role+'"]').click();
-      assert.equal(await page.evaluate(()=>loginRole),entry.role,viewport.width+"px selected login role must be sent to authentication");
+      assert.equal(await page.evaluate(()=>loginRole),"",viewport.width+"px login must not force a client-side role");
       await page.locator("#loginUsername").fill(qaUsername);
       await page.locator("#loginPassword").fill("qa");
       await page.locator("#loginSubmitBtn").click();
