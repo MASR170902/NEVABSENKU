@@ -372,6 +372,103 @@ async function createBackupSnapshot(actor) {
   };
 }
 
+async function getOldAttendancePhotoCandidates(connection, lock = false) {
+  const [rows] = await connection.query(
+    `SELECT m.id, OCTET_LENGTH(m.content) AS sizeBytes
+     FROM media m
+     WHERE m.mime_type LIKE 'image/%'
+       AND m.created_at < DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 MONTH)
+       AND (
+         EXISTS (
+           SELECT 1 FROM attendance a
+           WHERE JSON_UNQUOTE(JSON_EXTRACT(a.payload, '$.photo')) = CONCAT('nev-media://', m.id)
+         )
+         OR EXISTS (
+           SELECT 1 FROM permits p
+           WHERE JSON_UNQUOTE(JSON_EXTRACT(p.payload, '$.photo')) = CONCAT('nev-media://', m.id)
+         )
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM profile_photos pp WHERE pp.media_id = m.id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM documents d WHERE JSON_SEARCH(d.payload, 'one', m.id) IS NOT NULL
+       )
+     ORDER BY m.id${lock ? " FOR UPDATE" : ""}`
+  );
+  return rows.map(row => ({ id: String(row.id), sizeBytes: Number(row.sizeBytes) }));
+}
+
+function summarizeOldAttendancePhotos(candidates) {
+  const ordered = [...candidates].sort((left, right) => left.id.localeCompare(right.id));
+  const bytes = ordered.reduce((total, item) => total + item.sizeBytes, 0);
+  const previewToken = crypto.createHash("sha256")
+    .update(JSON.stringify(ordered))
+    .digest("hex");
+  return { photoCount: ordered.length, bytes, previewToken };
+}
+
+async function previewOldAttendancePhotos(actor) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat mengelola foto lama.", 403);
+  const candidates = await getOldAttendancePhotoCandidates(pool);
+  return { ok: true, ...summarizeOldAttendancePhotos(candidates) };
+}
+
+async function deleteOldAttendancePhotos(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat mengelola foto lama.", 403);
+  if (data.confirm !== true || !/^[a-f0-9]{64}$/i.test(String(data.previewToken || ""))) {
+    throw apiError("Konfirmasi penghapusan tidak valid. Tinjau pratinjau foto lama terlebih dahulu.");
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const candidates = await getOldAttendancePhotoCandidates(connection, true);
+    const summary = summarizeOldAttendancePhotos(candidates);
+    if (summary.previewToken !== String(data.previewToken).toLowerCase()) {
+      throw apiError("Daftar foto berubah sejak pratinjau. Muat pratinjau kembali sebelum menghapus.");
+    }
+
+    let clearedReferences = 0;
+    for (const candidate of candidates) {
+      const photoUrl = `nev-media://${candidate.id}`;
+      for (const entity of ["attendance", "permits"]) {
+        const table = entityTable(entity);
+        const [rows] = await connection.execute(
+          `SELECT id, payload FROM ${table}
+           WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo')) = ? FOR UPDATE`,
+          [photoUrl]
+        );
+        for (const row of rows) {
+          const record = parseJson(row.payload);
+          if (record.photo !== photoUrl) continue;
+          record.photo = null;
+          await upsertRecord(entity, record, connection);
+          clearedReferences++;
+        }
+      }
+      await connection.execute("DELETE FROM media WHERE id = ?", [candidate.id]);
+    }
+    await audit(
+      actor, "media.old_attendance_photos.delete", "media", "",
+      `Foto bukti absensi/izin lebih dari satu bulan dihapus: ${summary.photoCount}; ukuran konten foto: ${summary.bytes} byte; referensi dibersihkan: ${clearedReferences}.`,
+      connection
+    );
+    await connection.commit();
+    return {
+      ok: true,
+      ...summary,
+      clearedReferences,
+      mediaIds: candidates.map(item => item.id)
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
 async function createAuthSession(user) {
   const token = crypto.randomBytes(32).toString("hex");
   const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -870,6 +967,8 @@ async function handleAction(body) {
   const actor = await actorFor(body);
   if (action === "getAll") return visibleAll(actor);
   if (action === "getDatabaseBackupSnapshot") return createBackupSnapshot(actor);
+  if (action === "previewOldAttendancePhotos") return previewOldAttendancePhotos(actor);
+  if (action === "deleteOldAttendancePhotos") return deleteOldAttendancePhotos(actor, data);
   if (action === "saveSessions") return saveSessionBatch(actor, data);
   if (action === "saveAttendance") return saveAttendanceBatch(actor, data);
   if (action === "savePermits") return savePermitBatch(actor, data);

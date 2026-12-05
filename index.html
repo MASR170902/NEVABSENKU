@@ -4027,6 +4027,29 @@ APP
                     </div>
                 </div>
 
+                <div id="hrdPhotoCleanupCard" class="section-card hidden" style="margin-top:18px;">
+                    <div class="section-header">
+                        <div>
+                            <h3><i class="fa-solid fa-image"></i> Hapus Foto Bukti Lama</h3>
+                            <p>
+                                HRD dapat menghapus foto bukti absensi dan izin yang diunggah lebih dari satu bulan lalu
+                                untuk mengurangi data media tersimpan. Catatan absensi/izin tetap disimpan; foto profil dan dokumen tidak
+                                dihapus. Ukuran file database di disk mungkin tidak langsung berkurang. Unduh backup lengkap
+                                sebelum menghapus karena tindakan ini tidak dapat dibatalkan.
+                            </p>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                        <button id="previewOldPhotosBtn" class="btn btn-secondary" onclick="previewOldAttendancePhotos(this)">
+                            <i class="fa-solid fa-magnifying-glass"></i> Pratinjau foto lebih dari 1 bulan
+                        </button>
+                        <button id="deleteOldPhotosBtn" class="btn btn-danger" onclick="deleteOldAttendancePhotos(this)" disabled>
+                            <i class="fa-solid fa-trash"></i> Hapus foto lama
+                        </button>
+                    </div>
+                    <p id="oldPhotoCleanupPreview" aria-live="polite" style="margin-top:12px;"></p>
+                </div>
+
                 <div id="hrdPurgeCard" class="section-card danger-zone hidden" style="margin-top:18px;">
                     <div class="section-header">
                         <div>
@@ -8116,6 +8139,88 @@ function renderSettings(){
     if(purge) purge.classList.toggle("hidden", currentUser.role!=="HRD");
     const backup=document.getElementById("hrdDatabaseBackupCard");
     if(backup) backup.classList.toggle("hidden", currentUser.role!=="HRD");
+    const photoCleanup=document.getElementById("hrdPhotoCleanupCard");
+    if(photoCleanup) photoCleanup.classList.toggle("hidden", currentUser.role!=="HRD");
+}
+
+let oldAttendancePhotoPreview=null;
+
+function formatPhotoCleanupBytes(bytes){
+    const value=Number(bytes)||0;
+    if(value<1024) return `${value} B`;
+    if(value<1024*1024) return `${(value/1024).toLocaleString("id-ID",{maximumFractionDigits:1})} KB`;
+    return `${(value/(1024*1024)).toLocaleString("id-ID",{maximumFractionDigits:1})} MB`;
+}
+
+async function previewOldAttendancePhotos(button){
+    if(currentUser?.role!=="HRD"){toast("Hanya HRD yang dapat mengelola foto lama.","error");return;}
+    const target=button||document.getElementById("previewOldPhotosBtn");
+    const deleteButton=document.getElementById("deleteOldPhotosBtn");
+    const previewText=document.getElementById("oldPhotoCleanupPreview");
+    target.disabled=true;
+    target.setAttribute("aria-busy","true");
+    try{
+        const preview=await cloudPost("previewOldAttendancePhotos",{},0);
+        if(!Number.isInteger(Number(preview.photoCount))||!Number.isFinite(Number(preview.bytes))||
+           !/^[a-f0-9]{64}$/i.test(String(preview.previewToken||""))){
+            throw new Error("Server tidak mengembalikan pratinjau yang valid.");
+        }
+        oldAttendancePhotoPreview=preview;
+        previewText.textContent=preview.photoCount
+            ?`${preview.photoCount} foto bukti absensi/izin lebih dari satu bulan, total ukuran konten ${formatPhotoCleanupBytes(preview.bytes)}. Foto profil dan dokumen tidak termasuk.`
+            :"Tidak ada foto bukti absensi/izin yang berumur lebih dari satu bulan.";
+        deleteButton.disabled=Number(preview.photoCount)===0;
+    }catch(error){
+        oldAttendancePhotoPreview=null;
+        deleteButton.disabled=true;
+        previewText.textContent="";
+        toast("Gagal memuat pratinjau foto lama: "+friendlyCloudError(error),"error");
+    }finally{
+        target.disabled=false;
+        target.removeAttribute("aria-busy");
+    }
+}
+
+async function deleteOldAttendancePhotos(button){
+    if(currentUser?.role!=="HRD"){toast("Hanya HRD yang dapat mengelola foto lama.","error");return;}
+    const preview=oldAttendancePhotoPreview;
+    if(!preview||Number(preview.photoCount)<1){toast("Muat pratinjau foto lama terlebih dahulu.","error");return;}
+    if(!confirm(
+        `Hapus permanen ${preview.photoCount} foto bukti absensi/izin (${formatPhotoCleanupBytes(preview.bytes)}) yang berumur lebih dari satu bulan?\n\n`+
+        "Catatan absensi/izin tetap disimpan, tetapi foto bukti tidak dapat dipulihkan dari aplikasi. Pastikan backup lengkap sudah diunduh."
+    )) return;
+
+    const target=button||document.getElementById("deleteOldPhotosBtn");
+    const previewButton=document.getElementById("previewOldPhotosBtn");
+    const previewText=document.getElementById("oldPhotoCleanupPreview");
+    target.disabled=true;
+    previewButton.disabled=true;
+    target.setAttribute("aria-busy","true");
+    try{
+        const result=await cloudPost("deleteOldAttendancePhotos",{
+            confirm:true,previewToken:preview.previewToken
+        },0);
+        const removedPhotos=new Set((result.mediaIds||[]).map(id=>`nev-media://${id}`));
+        for(const key of [DB.attendance,DB.permits]){
+            const records=load(key)||[];
+            _localSave(key,records.map(record=>
+                removedPhotos.has(record.photo)?{...record,photo:null}:record
+            ));
+        }
+        oldAttendancePhotoPreview=null;
+        target.disabled=true;
+        previewText.textContent=`Selesai: ${result.photoCount} foto dihapus; ukuran konten foto ${formatPhotoCleanupBytes(result.bytes)}. Catatan absensi/izin tetap tersimpan; ukuran file database di disk mungkin tidak langsung berkurang.`;
+        if(typeof renderAll==="function") renderAll();
+        toast("Foto bukti lama berhasil dihapus.","success");
+    }catch(error){
+        oldAttendancePhotoPreview=null;
+        target.disabled=true;
+        previewText.textContent="Pratinjau perlu dimuat ulang sebelum penghapusan berikutnya.";
+        toast("Gagal menghapus foto lama: "+friendlyCloudError(error),"error");
+    }finally{
+        previewButton.disabled=false;
+        target.removeAttribute("aria-busy");
+    }
 }
 
 function saveDatabaseBackupBlob(blob,fileName){

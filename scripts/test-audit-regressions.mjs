@@ -51,10 +51,22 @@ assert.match(backend, /"database\.backup\.sql"/);
 assert.match(backend, /"--single-transaction", "--quick", "--hex-blob"/);
 assert.match(backend, /"Cache-Control": "no-store"/);
 assert.match(backend, /mode: 0o600/);
+assert.match(backend, /created_at < DATE_SUB\(CURRENT_TIMESTAMP\(3\), INTERVAL 1 MONTH\)/);
+assert.match(backend, /if \(action === "previewOldAttendancePhotos"\) return previewOldAttendancePhotos\(actor\)/);
+assert.match(backend, /if \(action === "deleteOldAttendancePhotos"\) return deleteOldAttendancePhotos\(actor, data\)/);
+assert.match(backend, /if \(actor\.role !== "HRD"\) throw apiError\("Hanya HRD yang dapat mengelola foto lama\.", 403\)/);
+assert.match(backend, /data\.confirm !== true/);
+assert.match(backend, /summary\.previewToken !== String\(data\.previewToken\)\.toLowerCase\(\)/);
+assert.match(backend, /record\.photo = null/);
+assert.match(backend, /"media\.old_attendance_photos\.delete"/);
 assert.match(html, /id="hrdDatabaseBackupCard" class="section-card hidden"/);
 assert.match(html, /backup\.classList\.toggle\("hidden", currentUser\.role!=="HRD"\)/);
 assert.match(html, /async function downloadSqlDatabaseBackup\(button\)/);
 assert.match(html, /async function downloadExcelDatabaseSnapshot\(button\)/);
+assert.match(html, /id="hrdPhotoCleanupCard" class="section-card hidden"/);
+assert.match(html, /id="deleteOldPhotosBtn" class="btn btn-danger" onclick="deleteOldAttendancePhotos\(this\)" disabled/);
+assert.match(html, /async function previewOldAttendancePhotos\(button\)/);
+assert.match(html, /async function deleteOldAttendancePhotos\(button\)/);
 
 const fetchStart = cloud.indexOf("async function fetchCloudText(url,options,timeoutMs){");
 const fetchEnd = cloud.indexOf("\nfunction cloudPayload", fetchStart);
@@ -76,4 +88,4 @@ await assert.rejects(
 assert.match(cloud, /const CLOUD_API_URL = "\/api"/);
 assert.doesNotMatch(cloud, /CLOUD_SCRIPT_URL|script\.google\.com/);
 
-console.log("PASS: role privacy, API authentication, attendance checks, MariaDB media access, HRD-only backups, and request timeouts.");
+console.log("PASS: role privacy, API authentication, attendance checks, MariaDB media access, HRD-only backups/photo cleanup, and request timeouts.");

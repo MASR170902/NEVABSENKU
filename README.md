@@ -34,6 +34,10 @@ HRD dapat membuka **Pengaturan** untuk mengunduh dua file dari database utama:
 
 Backup berjalan manual saat tombol ditekan; tidak ada backup terjadwal. Akses hanya tersedia untuk HRD dan tetap divalidasi oleh server. File unduhan tidak dienkripsi: simpan di lokasi terbatas, enkripsi sebelum mengirim/menyimpan di luar perangkat, dan jangan commit ke GitHub. Uji pemulihan `.sql.gz` pada database terisolasi terlebih dahulu; restore dapat mengganti tabel pada database yang tercantum di dalam dump. Jangan jalankan restore langsung pada database produksi tanpa rencana pemulihan dan jendela pemeliharaan.
 
+## Penghapusan foto bukti lama
+
+HRD dapat membuka **Pengaturan → Hapus Foto Bukti Lama**, melihat pratinjau jumlah dan ukuran foto bukti absensi/izin yang diunggah lebih dari satu bulan lalu, lalu mengonfirmasi penghapusan secara manual. Catatan absensi dan izin tetap disimpan, tetapi tautan foto bukti yang dihapus dikosongkan. Foto profil dan file dokumen tidak termasuk. Fitur ini tidak berjalan otomatis; unduh backup lengkap sebelum menghapus karena penghapusan foto tidak dapat dibatalkan dari aplikasi. MariaDB dapat menggunakan kembali ruang internal yang kosong, tetapi ukuran file database pada disk belum tentu langsung mengecil.
+
 ## Migrasi data lama
 
 Clone ini tidak menyertakan workbook/ekspor Google Sheets maupun file Google Drive, sehingga data produksi tidak dapat dipindah otomatis dari repositori. Sebelum migrasi:
