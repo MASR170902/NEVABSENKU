@@ -1772,14 +1772,14 @@ APP
       <div id="staffTodaySchedule" class="staff-mobile-schedule-content" aria-live="polite"><div class="staff-mobile-empty">Memuat jadwal…</div></div>
     </section>
     <section class="staff-mobile-feature-section">
-      <div class="staff-mobile-section-heading"><div><h3>Fitur Aplikasi</h3><p>Akses cepat kebutuhan staf</p></div></div>
+      <div class="staff-mobile-section-heading"><div><h3>Fitur NevAbsenku</h3><p>Akses cepat kebutuhan staf</p></div></div>
       <div class="staff-mobile-feature-grid">
         <button type="button" class="staff-mobile-feature" onclick="showPage('staf-scan')"><span class="feature-icon feature-red"><i class="fa-solid fa-qrcode"></i></span><b>Presensi</b></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('documents')"><span class="feature-icon feature-purple"><i class="fa-solid fa-book-open"></i></span><b>AD/ART</b><small>Dokumen Peraturan</small></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('documents')"><span class="feature-icon feature-purple"><i class="fa-solid fa-book-open"></i></span><b>AD/ART</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('staf-permit')"><span class="feature-icon feature-red"><i class="fa-solid fa-briefcase-medical"></i></span><b>Izin / Sakit</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('my-warning')"><span class="feature-icon feature-orange"><i class="fa-solid fa-triangle-exclamation"></i></span><b>Surat Peringatan</b></button>
-        <button type="button" class="staff-mobile-feature staff-mobile-feature-pending" disabled aria-disabled="true" title="Aspirasi akan diimplementasikan pada tahap berikutnya"><span class="feature-icon feature-blue"><i class="fa-regular fa-comment-dots"></i></span><b>Aspirasi</b><small>Tahap berikutnya</small></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-complaints')"><span class="feature-icon feature-slate"><i class="fa-solid fa-comment-dots"></i></span><b>Pengaduan</b><small>Sampaikan keluhan ke HRD</small></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-aspirasi')"><span class="feature-icon feature-blue"><i class="fa-regular fa-comment-dots"></i></span><b>Aspirasi</b></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-complaints')"><span class="feature-icon feature-slate"><i class="fa-solid fa-comment-dots"></i></span><b>Pengaduan</b></button>
         
       </div>
     </section>
@@ -4104,6 +4104,71 @@ APP
                 </div>
             </section>
 
+            <section id="page-staf-aspirasi" class="page">
+                <div class="complaints-page">
+                    <section class="section-card complaint-form-card">
+                        <div class="section-header">
+                            <div>
+                                <h3><i class="fa-regular fa-comment-dots"></i> Sampaikan Aspirasi</h3>
+                                <p>Bagikan ide dan saran untuk pengembangan organisasi.</p>
+                            </div>
+                        </div>
+                        <form id="staffAspirationForm" onsubmit="submitStaffAspiration(event)">
+                            <div class="form-group">
+                                <label for="staffAspirationCategory">Kategori Aspirasi</label>
+                                <select id="staffAspirationCategory" class="form-control" required>
+                                    <option value="">Pilih kategori</option>
+                                    <option value="Lingkungan Kerja">Lingkungan Kerja</option>
+                                    <option value="Program/Kegiatan">Program/Kegiatan</option>
+                                    <option value="Fasilitas">Fasilitas</option>
+                                    <option value="Kesejahteraan">Kesejahteraan</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="staffAspirationSubject">Judul Aspirasi</label>
+                                <input id="staffAspirationSubject" class="form-control" type="text" maxlength="120" placeholder="Tuliskan inti ide atau saran" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="staffAspirationMessage">Detail Aspirasi</label>
+                                <textarea id="staffAspirationMessage" class="form-control" rows="6" minlength="10" maxlength="3000" placeholder="Jelaskan ide atau saran Anda (10–3.000 karakter)." required></textarea>
+                            </div>
+                            <p class="complaint-privacy-note"><i class="fa-solid fa-lock"></i> Nama dan identitas akun Anda akan terlihat oleh HRD. Riwayat hanya dapat dilihat oleh Anda dan HRD.</p>
+                            <button id="staffAspirationSubmit" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Kirim Aspirasi</button>
+                        </form>
+                    </section>
+                    <section class="section-card">
+                        <div class="section-header">
+                            <div><h3>Riwayat Aspirasi Saya</h3><p>Lihat status dan tanggapan HRD.</p></div>
+                            <button type="button" class="btn btn-secondary" onclick="loadStaffAspirations()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
+                        </div>
+                        <div id="staffAspirationList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat aspirasi…</div></div>
+                    </section>
+                </div>
+            </section>
+
+            <section id="page-hrd-aspirasi" class="page">
+                <div class="complaints-page">
+                    <section class="section-card">
+                        <div class="section-header">
+                            <div><h3><i class="fa-regular fa-comment-dots"></i> Kotak Masuk Aspirasi</h3><p>Aspirasi staf hanya dapat ditinjau dan ditanggapi oleh HRD.</p></div>
+                            <button type="button" class="btn btn-secondary" onclick="loadHrdAspirations()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
+                        </div>
+                        <div class="complaint-filter">
+                            <label for="hrdAspirationFilter">Filter status</label>
+                            <select id="hrdAspirationFilter" class="form-control" onchange="renderHrdAspirations()">
+                                <option value="Semua">Semua status</option>
+                                <option value="Menunggu">Menunggu</option>
+                                <option value="Diproses">Diproses</option>
+                                <option value="Selesai">Selesai</option>
+                                <option value="Ditolak">Ditolak</option>
+                            </select>
+                        </div>
+                        <div id="hrdAspirationList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat aspirasi staf…</div></div>
+                    </section>
+                </div>
+            </section>
+
 
         </div>
 
@@ -4857,6 +4922,7 @@ function buildSidebar(){
         html+=menuItem("staf-permit","fa-file-medical","Izin / Sakit");
         html+=menuTitle("INFORMASI SAYA");
         html+=menuItem("my-warning","fa-envelope-open-text","Surat Peringatan");
+        html+=menuItem("staf-aspirasi","fa-lightbulb","Aspirasi Saya");
         html+=menuItem("staf-complaints","fa-comment-dots","Pengaduan Saya");
         html+=menuTitle("DOKUMEN");
         html+=menuItem("documents","fa-folder-open","Pusat Dokumen");
@@ -4877,6 +4943,7 @@ function buildSidebar(){
         html+=menuItem("hrd-location","fa-location-dot","Lokasi & Radius");
         html+=menuItem("staff-evaluation","fa-star-half-stroke","Penilaian Staf");
         html+=menuItem("hrd-complaints","fa-inbox","Pengaduan Staf");
+        html+=menuItem("hrd-aspirasi","fa-lightbulb","Aspirasi Staf");
         html+=menuTitle("ADMINISTRASI");
         html+=menuItem("users","fa-users-gear","Manajemen Akun");
         html+=menuItem("settings","fa-user-gear","Pengaturan");
@@ -4931,8 +4998,8 @@ function showPage(page){
     if(!currentUser) return;
 
     const allowed = {
-        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-permit", "my-warning", "staf-complaints", "documents", "staf-profile", "settings"],
-        "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "users", "staff-evaluation", "documents", "settings"],
+        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "documents", "staf-profile", "settings"],
+        "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "users", "staff-evaluation", "documents", "settings"],
         "KOOR KP":["koor-dashboard", "koor-qr", "koor-attendance", "staff-recap", "staff-evaluation", "koor-permit", "users", "my-warning", "documents", "settings"]
     };
 
@@ -4962,6 +5029,8 @@ function showPage(page){
         "staf-permit":"Izin/Sakit",
         "staf-complaints":"Pengaduan Saya",
         "hrd-complaints":"Pengaduan Staf",
+        "staf-aspirasi":"Aspirasi Saya",
+        "hrd-aspirasi":"Aspirasi Staf",
         "hrd-dashboard":"Dashboard HRD",
         "hrd-qr":"Buat QR Absensi",
         "staff-recap":"Rekap per Staf",
@@ -5026,6 +5095,8 @@ function showPage(page){
     if(page==="staf-profile" && typeof staffRenderProfile==="function") staffRenderProfile();
     if(page==="staf-complaints" && typeof loadStaffComplaints==="function") loadStaffComplaints();
     if(page==="hrd-complaints" && typeof loadHrdComplaints==="function") loadHrdComplaints();
+    if(page==="staf-aspirasi" && typeof loadStaffAspirations==="function") loadStaffAspirations();
+    if(page==="hrd-aspirasi" && typeof loadHrdAspirations==="function") loadHrdAspirations();
     if(page==="settings") renderSettings();
     if(window.NEVNotifications && typeof window.NEVNotifications.refresh==="function") window.NEVNotifications.refresh();
 }
@@ -8673,6 +8744,7 @@ function consumePendingAttendance(){
 <script src="priority-suite.js?v=1"></script>
 <script src="documents.js?v=1"></script>
 <script src="complaints.js?v=1"></script>
+<script src="aspirations.js?v=1"></script>
 
 </body>
 </html>

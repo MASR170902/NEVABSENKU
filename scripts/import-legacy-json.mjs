@@ -29,6 +29,7 @@ const entities = {
   Permits: "permits",
   Warnings: "warnings",
   Complaints: "complaints",
+  Aspirations: "aspirations",
   StaffEvaluations: "staff_evaluations",
   AttendanceCorrections: "attendance_corrections",
   Documents: "documents"
@@ -92,6 +93,10 @@ function tableColumns(table, record) {
   });
   if (table === "warnings") result.target_id = record.targetId || null;
   if (table === "complaints") Object.assign(result, {
+    request_id: String(record.requestId || "").slice(0, 64) || null,
+    staff_id: record.staffId || null, status: record.status || null
+  });
+  if (table === "aspirations") Object.assign(result, {
     request_id: String(record.requestId || "").slice(0, 64) || null,
     staff_id: record.staffId || null, status: record.status || null
   });

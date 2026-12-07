@@ -18,6 +18,7 @@ const TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
 const MIN_PASSWORD_LENGTH = 8;
 const CODE_VERSION = "mariadb-v1";
 const DOCUMENT_CATEGORIES = ["AD/ART", "Peraturan Organisasi", "SOP", "Tata Tertib", "Kebijakan", "Lainnya"];
+const ASPIRATION_CATEGORIES = ["Lingkungan Kerja", "Program/Kegiatan", "Fasilitas", "Kesejahteraan", "Lainnya"];
 
 const ENTITY_TABLES = Object.freeze({
   sessions: "sessions",
@@ -25,6 +26,7 @@ const ENTITY_TABLES = Object.freeze({
   permits: "permits",
   warnings: "warnings",
   complaints: "complaints",
+  aspirations: "aspirations",
   evaluations: "staff_evaluations",
   corrections: "attendance_corrections",
   documents: "documents"
@@ -37,6 +39,7 @@ const BACKUP_SNAPSHOT_QUERIES = Object.freeze([
   ["Permits", "SELECT id, session_id, user_id, status, payload, updated_at FROM permits ORDER BY id"],
   ["Warnings", "SELECT id, target_id, payload, updated_at FROM warnings ORDER BY id"],
   ["Complaints", "SELECT id, request_id, staff_id, status, payload, updated_at FROM complaints ORDER BY id"],
+  ["Aspirations", "SELECT id, request_id, staff_id, status, payload, updated_at FROM aspirations ORDER BY id"],
   ["Evaluations", "SELECT id, staff_id, evaluator_id, period, payload, updated_at FROM staff_evaluations ORDER BY id"],
   ["Corrections", "SELECT id, staff_id, status, payload, updated_at FROM attendance_corrections ORDER BY id"],
   ["Documents", "SELECT id, status, payload, updated_at FROM documents ORDER BY id"],
@@ -193,6 +196,10 @@ function entityColumns(entity, record) {
   } else if (entity === "warnings") {
     columns.target_id = record.targetId || null;
   } else if (entity === "complaints") {
+    columns.request_id = String(record.requestId || "").slice(0, 64) || null;
+    columns.staff_id = record.staffId || null;
+    columns.status = record.status || null;
+  } else if (entity === "aspirations") {
     columns.request_id = String(record.requestId || "").slice(0, 64) || null;
     columns.staff_id = record.staffId || null;
     columns.status = record.status || null;
@@ -954,6 +961,23 @@ async function reviewComplaint(actor, data) {
   return { ok: true, complaint };
 }
 
+async function reviewAspiration(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat meninjau aspirasi.", 403);
+  const id = String(data.aspirationId || "");
+  const aspiration = await getRecord("aspirations", id);
+  if (!aspiration) throw apiError("Aspirasi tidak ditemukan.", 404);
+  const status = String(data.status || "");
+  if (!["Menunggu", "Diproses", "Selesai", "Ditolak"].includes(status)) throw apiError("Status aspirasi tidak valid.");
+  Object.assign(aspiration, {
+    status, response: String(data.response || "").trim().slice(0, 2000),
+    reviewedBy: actor.id, reviewedByName: actor.name,
+    reviewedAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+  });
+  await upsertRecord("aspirations", aspiration);
+  await audit(actor, "aspiration.review", "aspiration", id, `Status aspirasi diperbarui menjadi ${status}.`);
+  return { ok: true, aspiration };
+}
+
 async function handleAction(body) {
   const action = String(body.action || "");
   const data = body.data && typeof body.data === "object" ? body.data : {};
@@ -1174,6 +1198,47 @@ async function handleAction(body) {
     return { ok: true, complaint: record };
   }
   if (action === "reviewComplaint") return reviewComplaint(actor, data);
+  if (action === "getAspirations") {
+    if (!["STAF", "HRD"].includes(actor.role)) throw apiError("Akses aspirasi ditolak.", 403);
+    const records = await getRows("aspirations");
+    return { ok: true, records: records.filter(item => actor.role === "HRD" || item.staffId === actor.id) };
+  }
+  if (action === "submitAspiration") {
+    if (actor.role !== "STAF") throw apiError("Hanya STAF yang dapat mengirim aspirasi.", 403);
+    const requestId = String(data.requestId || makeId("REQ"));
+    if (!isValidId(requestId)) throw apiError("ID permintaan aspirasi tidak valid.");
+    const category = String(data.category || "").trim();
+    const subject = String(data.subject || "").trim();
+    const message = String(data.message || "").trim();
+    if (!ASPIRATION_CATEGORIES.includes(category)) throw apiError("Kategori aspirasi tidak valid.");
+    if (!subject || subject.length > 120 || message.length < 10 || message.length > 3000) {
+      throw apiError("Judul aspirasi wajib diisi (maksimal 120 karakter) dan detail harus 10-3.000 karakter.");
+    }
+    const record = {
+      id: makeId("ASP"), requestId,
+      submittedAt: new Date().toISOString(), staffId: actor.id, staffName: actor.name,
+      staffUsername: actor.username, division: actor.division, category, subject, message,
+      status: "Menunggu", response: "", reviewedBy: null, reviewedByName: null, reviewedAt: null,
+      updatedAt: new Date().toISOString()
+    };
+    const [existing] = await pool.execute("SELECT payload, staff_id FROM aspirations WHERE request_id = ?", [requestId]);
+    if (existing[0]) {
+      if (existing[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
+      return { ok: true, aspiration: parseJson(existing[0].payload), duplicate: true };
+    }
+    try {
+      await insertRecord("aspirations", record);
+    } catch (error) {
+      if (error.code !== "ER_DUP_ENTRY") throw error;
+      const [duplicates] = await pool.execute("SELECT payload, staff_id FROM aspirations WHERE request_id = ?", [requestId]);
+      if (!duplicates[0]) throw error;
+      if (duplicates[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
+      return { ok: true, aspiration: parseJson(duplicates[0].payload), duplicate: true };
+    }
+    await audit(actor, "aspiration.create", "aspiration", record.id, "Aspirasi dibuat.");
+    return { ok: true, aspiration: record };
+  }
+  if (action === "reviewAspiration") return reviewAspiration(actor, data);
   if (action === "getEvaluations") {
     const records = await getRows("evaluations");
     return {

@@ -1,15 +1,17 @@
 # NEV Absenku
 
-Aplikasi absensi digital berbahasa Indonesia untuk jadwal kegiatan, QR attendance, laporan, geofencing, selfie, izin/sakit, surat peringatan, pengaduan, penilaian staf, dan pusat dokumen.
+Aplikasi absensi digital berbahasa Indonesia untuk jadwal kegiatan, QR attendance, laporan, geofencing, selfie, izin/sakit, surat peringatan, pengaduan, aspirasi staf, penilaian, dan pusat dokumen.
 
 Frontend yang sudah ada dipertahankan. Backend dibangun ulang menggunakan Node.js dan MariaDB; aplikasi tidak lagi memanggil Google Apps Script, Google Sheets, atau Google Drive. File foto dan dokumen baru disimpan privat di database MariaDB.
 
 ## Fitur
 
-- **STAF:** jadwal, absensi QR, kalender dan riwayat, pengajuan izin/sakit, profil, surat peringatan, pengaduan, dokumen, dan penilaian milik sendiri.
-- **HRD:** akun, jadwal dan QR, rekap/ekspor, persetujuan, pengaturan lokasi, surat peringatan, audit, analitik, penilaian, pengaduan, serta pengelolaan dokumen.
+- **STAF:** jadwal, absensi QR, kalender dan riwayat, pengajuan izin/sakit, profil, surat peringatan, pengaduan, aspirasi, dokumen, dan penilaian milik sendiri.
+- **HRD:** akun, jadwal dan QR, rekap/ekspor, persetujuan, pengaturan lokasi, surat peringatan, audit, analitik, penilaian, pengaduan dan aspirasi staf, serta pengelolaan dokumen.
 - **KOOR KP:** pengelolaan kegiatan Ngoprek dan absensi sesuai divisi, penyerahan rekap, serta pemantauan data yang menjadi kewenangannya.
 - UI responsif, antrean sinkronisasi lokal, kamera, selfie, dan validasi geofence di server.
+
+Aspirasi dapat dikirim oleh STAF; hanya pengirim dan HRD yang dapat melihatnya. Identitas pengirim terlihat oleh HRD, yang dapat memperbarui status dan memberi tanggapan.
 
 ## Menjalankan dengan Docker
 
@@ -24,6 +26,8 @@ Perlu Docker Compose. Dari direktori proyek:
 Schema MariaDB dibuat dari [db/schema.sql](./db/schema.sql) saat volume database pertama kali dibuat. Data database bertahan pada volume Docker `nev_mariadb`.
 
 Index absensi `(session_id, user_id)` sengaja non-unique agar baris historis duplikat dari ekspor lama tetap tersimpan; API mengunci check-in baru untuk mencegah duplikasi berikutnya. Jika memperbarui volume dari build sebelumnya yang memiliki index `uq_attendance_session_user`, jalankan sekali `ALTER TABLE attendance DROP INDEX uq_attendance_session_user, ADD INDEX idx_attendance_session_user (session_id, user_id);` sebelum deploy. Instalasi baru tidak memerlukan langkah ini.
+
+Jika memperbarui instalasi yang sudah memiliki volume database, jalankan [db/migrations/001-create-aspirations.sql](./db/migrations/001-create-aspirations.sql) pada database MariaDB sebelum menggunakan fitur Aspirasi.
 
 ## Backup manual MariaDB
 
@@ -42,7 +46,7 @@ HRD dapat membuka **Pengaturan → Hapus Foto Bukti Lama**, melihat pratinjau ju
 
 Clone ini tidak menyertakan workbook/ekspor Google Sheets maupun file Google Drive, sehingga data produksi tidak dapat dipindah otomatis dari repositori. Sebelum migrasi:
 
-1. Ekspor sheet `Users`, `Sessions`, `Attendance`, `Settings`, `Permits`, `Warnings`, `Documents`, `Complaints`, `StaffEvaluations`, `AttendanceCorrections`, `ProfilePhotos`, dan `AuditLog` ke satu berkas JSON sesuai nama key/header tersebut.
+1. Ekspor sheet `Users`, `Sessions`, `Attendance`, `Settings`, `Permits`, `Warnings`, `Documents`, `Complaints`, `Aspirations`, `StaffEvaluations`, `AttendanceCorrections`, `ProfilePhotos`, dan `AuditLog` ke satu berkas JSON sesuai nama key/header tersebut.
 2. Ekspor isi file privat yang masih dipakai menjadi `mediaFiles`, dengan setiap entri berisi `id` (ID file lama), `mimeType`, `fileName`, `base64`, dan `ownerId` bila diketahui. Impor sengaja dibatalkan bila ada referensi foto/dokumen tanpa file medianya.
 3. Jalankan database terlebih dahulu: `docker compose up -d database`. Pastikan database kosong.
 4. Jalankan `npm install`, atur koneksi host lokal ke port `DB_HOST_PORT` pada `.env` (default `3307`), lalu jalankan `npm run db:import -- ./legacy-export.json`.
