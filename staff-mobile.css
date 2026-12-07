@@ -196,3 +196,5 @@ body.staff-more-open{overflow:hidden}
 @media(max-width:800px){
  body:has(#app[data-role="STAF"]:not(.hidden)) #cloudBadge{display:none!important}
 }
+.staff-mobile-stat-action{cursor:pointer;border-radius:12px;transition:background .15s ease,transform .15s ease}
+.staff-mobile-stat-action:hover,.staff-mobile-stat-action:focus-visible{background:rgba(229,9,20,.06);transform:translateY(-1px);outline:none}

@@ -1375,7 +1375,6 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 </style>
 
 <link rel="stylesheet" href="notifications.css?v=2">
-<link rel="stylesheet" href="staff-evaluation.css?v=2">
 <link rel="stylesheet" href="priority-suite.css?v=1">
 
 <style id="staff-month-calendar-styles">
@@ -1406,8 +1405,8 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 </style>
   <link rel="stylesheet" href="desktop-layout.css?v=1">
   <link rel="stylesheet" href="mobile-navigation.css?v=7">
-  <link rel="stylesheet" href="prototype-ui.css?v=1">
-  <link rel="stylesheet" href="staff-mobile.css?v=11">
+<link rel="stylesheet" href="prototype-ui.css?v=2">
+<link rel="stylesheet" href="staff-mobile.css?v=12">
   <link rel="stylesheet" href="complaints.css?v=1">
   <link rel="stylesheet" href="documents.css?v=1">
 <style id="nev-login-refresh">
@@ -1786,9 +1785,9 @@ APP
     <section class="staff-mobile-recent">
       <div class="staff-mobile-section-heading"><div><h3>Aktivitas Terbaru</h3><p>Ringkasan kehadiran Anda</p></div><button type="button" onclick="showPage('staf-history')">Lihat semua <i class="fa-solid fa-chevron-right"></i></button></div>
       <div class="staff-mobile-stats">
-        <div><strong id="mobileStafTotalHadir">0</strong><span>Hadir</span></div>
-        <div><strong id="mobileStafTotalIzin">0</strong><span>Izin</span></div>
-        <div><strong id="mobileStafTotalAlpha">0</strong><span>Alpa</span></div>
+        <div class="staff-mobile-stat-action" role="button" tabindex="0" onclick="openStafHistoryFilter('Hadir')" onkeydown="if(event.key==='Enter'||event.key===' ')openStafHistoryFilter('Hadir')"><strong id="mobileStafTotalHadir">0</strong><span>Hadir</span></div>
+        <div class="staff-mobile-stat-action" role="button" tabindex="0" onclick="openStafHistoryFilter('Izin')" onkeydown="if(event.key==='Enter'||event.key===' ')openStafHistoryFilter('Izin')"><strong id="mobileStafTotalIzin">0</strong><span>Izin</span></div>
+        <div class="staff-mobile-stat-action" role="button" tabindex="0" onclick="openStafHistoryFilter('Alpha')" onkeydown="if(event.key==='Enter'||event.key===' ')openStafHistoryFilter('Alpha')"><strong id="mobileStafTotalAlpha">0</strong><span>Alpa</span></div>
       </div>
       <div class="staff-mobile-attendance-meta">
         <div><span>Total Kegiatan</span><strong id="mobileStafTotalKegiatan">0</strong></div>
@@ -1814,19 +1813,19 @@ APP
 
                 <div class="stats stats-5 staff-attendance-summary">
 
-                    <div class="stat-card">
+                    <div class="stat-card staff-history-stat" role="button" tabindex="0" onclick="openStafHistoryFilter('Hadir')" onkeydown="if(event.key==='Enter'||event.key===' ')openStafHistoryFilter('Hadir')">
                         <div class="stat-icon"><i class="fa-solid fa-calendar-check"></i></div>
                         <h3 id="stafTotalHadir">0</h3>
                         <p>Hadir</p>
                     </div>
 
-                    <div class="stat-card">
+                    <div class="stat-card staff-history-stat" role="button" tabindex="0" onclick="openStafHistoryFilter('Izin')" onkeydown="if(event.key==='Enter'||event.key===' ')openStafHistoryFilter('Izin')">
                         <div class="stat-icon"><i class="fa-solid fa-clock"></i></div>
                         <h3 id="stafTotalIzin">0</h3>
                         <p>Izin <small>(termasuk sakit &amp; dispensasi)</small></p>
                     </div>
 
-                    <div class="stat-card">
+                    <div class="stat-card staff-history-stat" role="button" tabindex="0" onclick="openStafHistoryFilter('Alpha')" onkeydown="if(event.key==='Enter'||event.key===' ')openStafHistoryFilter('Alpha')">
                         <div class="stat-icon"><i class="fa-solid fa-circle-xmark"></i></div>
                         <h3 id="stafTotalAlpha">0</h3>
                         <p>Alpa</p>
@@ -2069,6 +2068,15 @@ APP
 
                         </div>
 
+                    </div>
+
+                    <div class="staff-history-filters" aria-label="Filter histori aktivitas">
+                        <label>Status<select id="stafHistoryCategory" class="form-control" onchange="renderStafHistory()">
+                            <option value="all">Semua aktivitas</option><option value="Hadir">Hadir</option><option value="Izin">Izin / Sakit / Dispen</option><option value="Alpha">Alpa</option>
+                        </select></label>
+                        <label>Dari tanggal<input id="stafHistoryFrom" class="form-control" type="date" onchange="renderStafHistory()"></label>
+                        <label>Sampai tanggal<input id="stafHistoryTo" class="form-control" type="date" onchange="renderStafHistory()"></label>
+                        <button class="btn btn-outline" type="button" onclick="clearStafHistoryFilter()">Reset</button>
                     </div>
 
                     <div id="stafHistoryTable"></div>
@@ -4424,6 +4432,11 @@ SURAT PERINGATAN: FORM TERBIT + DETAIL
                 <label>Berlaku hingga <span style="font-weight:400;color:#888;">(opsional)</span></label>
                 <input id="spValidUntil" type="date" class="form-control">
             </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label>Dokumen SP PDF <span style="font-weight:400;color:#888;">(opsional)</span></label>
+                <input id="spPdfFile" type="file" class="form-control" accept="application/pdf,.pdf">
+                <small id="spPdfInfo" style="color:#777;font-size:11px;">Hanya PDF, maksimal 3 MiB.</small>
+            </div>
         </div>
         <div class="modal-footer">
             <button class="btn btn-outline" onclick="closeModal('warningFormModal')">Batal</button>
@@ -4941,7 +4954,6 @@ function buildSidebar(){
         html+=menuTitle("PENGELOLAAN");
         html+=menuItem("hrd-warning","fa-triangle-exclamation","Surat Peringatan (SP)");
         html+=menuItem("hrd-location","fa-location-dot","Lokasi & Radius");
-        html+=menuItem("staff-evaluation","fa-star-half-stroke","Penilaian Staf");
         html+=menuItem("hrd-complaints","fa-inbox","Pengaduan Staf");
         html+=menuItem("hrd-aspirasi","fa-lightbulb","Aspirasi Staf");
         html+=menuTitle("ADMINISTRASI");
@@ -4956,11 +4968,8 @@ function buildSidebar(){
         html+=menuTitle("PENGELOLAAN DIVISI");
         html+=menuItem("koor-attendance","fa-clipboard-check","Absensi Ngoprek");
         html+=menuItem("staff-recap","fa-user-check","Anggota");
-        html+=menuItem("staff-evaluation","fa-star-half-stroke","Penilaian Staf");
         html+=menuItem("koor-permit","fa-file-medical","Persetujuan Izin / Sakit");
         html+=menuItem("my-warning","fa-envelope-open-text","Surat Peringatan");
-        html+=menuTitle("DOKUMEN");
-        html+=menuItem("documents","fa-folder-open","Pusat Dokumen");
         html+=menuTitle("AKUN");
         html+=menuItem("users","fa-users-gear","Manajemen Akun");
         html+=menuItem("settings","fa-user-gear","Pengaturan");
@@ -4999,8 +5008,8 @@ function showPage(page){
 
     const allowed = {
         "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "documents", "staf-profile", "settings"],
-        "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "users", "staff-evaluation", "documents", "settings"],
-        "KOOR KP":["koor-dashboard", "koor-qr", "koor-attendance", "staff-recap", "staff-evaluation", "koor-permit", "users", "my-warning", "documents", "settings"]
+        "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "users", "documents", "settings"],
+        "KOOR KP":["koor-dashboard", "koor-qr", "koor-attendance", "staff-recap", "koor-permit", "users", "my-warning", "settings"]
     };
 
     if(!allowed[currentUser.role] || !allowed[currentUser.role].includes(page)){
@@ -5009,7 +5018,6 @@ function showPage(page){
     }
 
     document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
-    if(page==="staff-evaluation" && typeof renderStaffEvaluations==="function") renderStaffEvaluations();
     const target = document.getElementById("page-"+page);
     if(!target) return;
     target.classList.add("active");
@@ -5039,7 +5047,6 @@ function showPage(page){
         "my-warning":"Surat Peringatan",
         "hrd-location":"Lokasi & Radius Kantor",
         "users":"Manajemen Akun",
-        "staff-evaluation":"Penilaian Staf",
         "documents":"Pusat Dokumen",
         "staf-profile":"Profil Staf",
         
@@ -5064,7 +5071,6 @@ function showPage(page){
     if(page==="staff-recap") initStaffRecapPage();
     if(page==="hrd-permit") renderPermitApproval("hrd");
     if(page==="hrd-warning" && typeof renderHrdWarnings==="function") renderHrdWarnings();
-    if(page==="staff-evaluation" && typeof renderStaffEvaluations==="function") renderStaffEvaluations();
     if(page==="my-warning" && typeof renderMyWarnings==="function") renderMyWarnings();
     if(page==="hrd-location") setTimeout(initOfficeMap, 50);
     if(page==="users") renderUsers();
@@ -6470,13 +6476,60 @@ function openSessionAttendanceEdit(sessionId,userId){
 ATTENDANCE TABLE
 ========================================================= */
 
+function staffOwnHistoryRows(){
+    const attendance=load(DB.attendance).filter(a=>a.userId===currentUser.id);
+    const permits=load(DB.permits).filter(p=>p.userId===currentUser.id);
+    const sessions=load(DB.sessions);
+    const recorded=new Set(attendance.map(a=>a.sessionId));
+    const rows=attendance.slice();
+    const recordedPermitIds=new Set(attendance.map(a=>a.permitId).filter(Boolean));
+    permits.forEach(p=>{
+        if(recordedPermitIds.has(p.id)) return;
+        rows.push({id:"PERMIT-HISTORY-"+p.id,sessionId:p.sessionId,userId:currentUser.id,userName:currentUser.name,
+            username:currentUser.username,activity:p.sessionActivity,division:p.sessionDivision||"-",date:p.sessionDate,
+            checkIn:p.submittedAt,status:p.type,photo:p.photo||null,permitId:p.id,permitStatus:p.status,virtual:false});
+    });
+    sessions.forEach(s=>{
+        if(!isAlphaEligibleSession(s) || recorded.has(s.id)) return;
+        const general=!s.division || s.division==="-";
+        if(!general && s.division!==currentUser.division) return;
+        rows.push({id:"ALPHA-"+s.id+"-"+currentUser.id,virtual:true,sessionId:s.id,userId:currentUser.id,
+            userName:currentUser.name,username:currentUser.username,activity:s.activity,division:s.division||"-",
+            date:s.date,checkIn:null,status:"Alpha",photo:null,creatorId:s.creatorId,creatorRole:s.creatorRole});
+    });
+    return rows;
+}
+
+function openStafHistoryFilter(category){
+    if(currentUser?.role!=="STAF") return;
+    showPage("staf-history");
+    const select=document.getElementById("stafHistoryCategory");
+    if(select) select.value=category||"all";
+    renderStafHistory();
+}
+
+function clearStafHistoryFilter(){
+    ["stafHistoryCategory","stafHistoryFrom","stafHistoryTo"].forEach(id=>{
+        const el=document.getElementById(id); if(el) el.value=id==="stafHistoryCategory"?"all":"";
+    });
+    renderStafHistory();
+}
+
 function renderStafHistory(){
-    const attendance=load(DB.attendance).filter(a=>a.userId===currentUser.id)
-        .sort((a,b)=> new Date(b.checkIn) - new Date(a.checkIn));
+    let attendance=staffOwnHistoryRows();
+    const category=document.getElementById("stafHistoryCategory")?.value||"all";
+    const from=document.getElementById("stafHistoryFrom")?.value||"";
+    const to=document.getElementById("stafHistoryTo")?.value||"";
+    if(category==="Hadir") attendance=attendance.filter(a=>a.status==="Hadir");
+    if(category==="Izin") attendance=attendance.filter(a=>["Izin","Sakit","Dispen"].includes(a.status));
+    if(category==="Alpha") attendance=attendance.filter(a=>a.status==="Alpha");
+    if(from) attendance=attendance.filter(a=>String(a.date||"")>=from);
+    if(to) attendance=attendance.filter(a=>String(a.date||"")<=to);
+    attendance.sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||(new Date(b.checkIn||0)-new Date(a.checkIn||0)));
     const container=document.getElementById("stafHistoryTable");
 
     if(!attendance.length){
-        container.innerHTML=emptyHTML("fa-clock-rotate-left", "Belum ada riwayat absensi.");
+        container.innerHTML=emptyHTML("fa-clock-rotate-left", category==="all" ? "Belum ada riwayat aktivitas." : "Belum ada histori untuk kategori/filter ini.");
         return;
     }
     container.innerHTML=attendanceTable(attendance,false);
@@ -6484,6 +6537,7 @@ function renderStafHistory(){
 
 function attendanceTable(data,canEdit){
     const sessionById = canEdit ? new Map(load(DB.sessions).map(x=>[x.id,x])) : null;
+    const permitById = new Map(load(DB.permits).map(x=>[x.id,x]));
     const rowEditable = a => {
         if(!canEdit) return false;
         const sess = sessionById.get(a.sessionId);
@@ -6495,7 +6549,7 @@ function attendanceTable(data,canEdit){
             <table>
                 <thead>
                     <tr>
-                        <th>Nama</th><th>Kegiatan</th><th>Divisi</th><th>Tanggal</th><th>Jam</th><th>Status</th><th>Foto/Lokasi</th>
+                        <th>Nama</th><th>Kegiatan</th><th>Divisi</th><th>Tanggal</th><th>Jam</th><th>Status</th><th>Keterangan</th><th>Foto/Lokasi</th>
                         ${canEdit ? "<th>Aksi</th>" : ""}
                     </tr>
                 </thead>
@@ -6508,6 +6562,7 @@ function attendanceTable(data,canEdit){
                             <td>${escapeHTML(a.date)}</td>
                             <td>${a.checkIn ? formatTime(a.checkIn) : "-"}</td>
                             <td>${statusBadge(a.status)}</td>
+                            <td style="max-width:220px;white-space:normal;">${a.virtual ? "Alpha otomatis: tidak ada presensi." : (a.permitId && permitById.get(a.permitId) ? escapeHTML(permitById.get(a.permitId).reason || "-")+(a.permitStatus ? ` <small style="color:#777;">(${escapeHTML(a.permitStatus)})</small>` : "") : "-")}</td>
                             <td>${a.virtual ? `<span style="color:#aaa;font-size:11px;">Tidak absen</span>` : attendanceProofCell(a)}</td>
                             ${canEdit ? (rowEditable(a) ? (a.virtual ? `<td>
                                 <button class="btn btn-outline" style="padding:7px 9px;" title="Ubah status (hadir/izin/sakit/dispen)" onclick="openSessionAttendanceEdit('${jsId(a.sessionId)}','${jsId(a.userId)}')">
@@ -8740,7 +8795,6 @@ function consumePendingAttendance(){
 <!-- File tambahan: Surat Peringatan (SP) dari HRD ke staf / Koor KP -->
 <script src="sp-warning.js"></script>
 <script src="notifications.js?v=3"></script>
-<script src="staff-evaluation.js?v=4"></script>
 <script src="priority-suite.js?v=1"></script>
 <script src="documents.js?v=1"></script>
 <script src="complaints.js?v=1"></script>

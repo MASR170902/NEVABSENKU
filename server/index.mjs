@@ -311,6 +311,22 @@ async function insertMedia(dataUrl, ownerId, filename = "photo") {
   return `nev-media://${id}`;
 }
 
+async function insertPdfMedia(base64, ownerId, filename = "surat-peringatan.pdf") {
+  const encoded = String(base64 || "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 !== 0) {
+    throw apiError("Data PDF tidak valid.");
+  }
+  const content = Buffer.from(encoded, "base64");
+  if (!content.length || content.length > 3 * 1024 * 1024) throw apiError("Ukuran PDF maksimal 3 MiB.");
+  if (content.subarray(0, 5).toString("ascii") !== "%PDF-") throw apiError("File yang diunggah bukan PDF yang valid.");
+  const id = crypto.randomBytes(24).toString("hex");
+  await pool.execute(
+    "INSERT INTO media (id, owner_id, mime_type, file_name, content) VALUES (?, ?, ?, ?, ?)",
+    [id, ownerId || null, "application/pdf", String(filename).slice(0, 255), content]
+  );
+  return `nev-media://${id}`;
+}
+
 function mediaIdFromUrl(value) {
   return String(value || "").match(/^nev-media:\/\/([a-f0-9]{48})$/i)?.[1] ||
     String(value || "").match(/\/file\/d\/([A-Fa-f0-9]{10,64})\/view/)?.[1] || null;
@@ -1122,6 +1138,11 @@ async function handleAction(body) {
     if (!target || !["STAF", "KOOR KP"].includes(target.role)) throw apiError("Penerima SP tidak valid.");
     if (!["SP1", "SP2", "SP3"].includes(data.level) || !String(data.reason || "").trim()) throw apiError("Data SP tidak valid.");
     if (data.validUntil && !asDate(data.validUntil)) throw apiError("Tanggal berlaku SP tidak valid.");
+    const pdfBase64 = String(data.pdfBase64 || "");
+    const hasPdf = !!pdfBase64;
+    if (hasPdf && (String(data.pdfMimeType || "") !== "application/pdf" || !/\.pdf$/i.test(String(data.pdfFileName || "")))) {
+      throw apiError("Dokumen SP harus berupa PDF.");
+    }
     const id = String(data.id || "");
     if (!isValidId(id)) throw apiError("Data SP tidak valid.");
     const old = await getRecord("warnings", id);
@@ -1134,13 +1155,22 @@ async function handleAction(body) {
       const match = String(warning.number || "").match(/^(\d+)\/SP\/NEV\/[IVX]+\/(\d{4})$/);
       return match && Number(match[2]) === year ? Math.max(maximum, Number(match[1])) : maximum;
     }, 0) + 1;
+    let attachmentRef = null;
+    if (hasPdf) {
+      const mediaUrl = await insertPdfMedia(pdfBase64, actor.id, String(data.pdfFileName || "surat-peringatan.pdf"));
+      attachmentRef = {
+        mediaUrl, fileName: String(data.pdfFileName || "surat-peringatan.pdf").slice(0, 255),
+        mimeType: "application/pdf", fileSize: Buffer.from(pdfBase64, "base64").length,
+        uploadedAt: new Date().toISOString(), uploadedBy: actor.id
+      };
+    }
     const record = {
       id, number: `${String(sequence).padStart(3, "0")}/SP/NEV/${romanMonths[month - 1]}/${year}`,
       level: data.level, targetId: target.id, targetName: target.name,
       targetUsername: target.username, targetRole: target.role, targetDivision: target.division,
       reason: String(data.reason).slice(0, 1000), action: String(data.action || "").slice(0, 500),
       validUntil: asDate(data.validUntil) || null, issuedBy: actor.id, issuedByName: actor.name,
-      issuedAt: new Date().toISOString(), readAt: null
+      issuedAt: new Date().toISOString(), readAt: null, attachment: attachmentRef
     };
     await upsertRecord("warnings", record);
     await audit(actor, "warning.issue", "warning", id, `Surat peringatan ${record.level} diterbitkan.`);
@@ -1158,9 +1188,24 @@ async function handleAction(body) {
   }
   if (action === "deleteWarning") {
     if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat mencabut SP.", 403);
+    const warning = await getRecord("warnings", String(data.id || ""));
+    if (warning?.attachment?.mediaUrl) {
+      const mediaId = mediaIdFromUrl(warning.attachment.mediaUrl);
+      if (mediaId) await pool.execute("DELETE FROM media WHERE id = ?", [mediaId]);
+    }
     await deleteRecord("warnings", String(data.id || ""));
     await audit(actor, "warning.revoke", "warning", String(data.id || ""), "Surat peringatan dicabut.");
     return { ok: true };
+  }
+  if (action === "downloadWarningAttachment") {
+    const warning = await getRecord("warnings", String(data.id || ""));
+    if (!warning || !warning.attachment?.mediaUrl) throw apiError("Dokumen SP tidak ditemukan.", 404);
+    if (actor.role !== "HRD" && warning.targetId !== actor.id) throw apiError("Akses dokumen ditolak.", 403);
+    const mediaId = mediaIdFromUrl(warning.attachment.mediaUrl);
+    const [files] = await pool.execute("SELECT mime_type, file_name, content FROM media WHERE id = ?", [mediaId]);
+    if (!files[0] || files[0].mime_type !== "application/pdf") throw apiError("File PDF tidak ditemukan.", 404);
+    await audit(actor, "warning.download", "warning", warning.id, "Dokumen SP diunduh.");
+    return { ok: true, fileName: files[0].file_name, mimeType: files[0].mime_type, base64: Buffer.from(files[0].content).toString("base64") };
   }
   if (action === "getComplaints") {
     if (!["STAF", "HRD"].includes(actor.role)) throw apiError("Akses pengaduan ditolak.", 403);
@@ -1240,6 +1285,10 @@ async function handleAction(body) {
   }
   if (action === "reviewAspiration") return reviewAspiration(actor, data);
   if (action === "getEvaluations") {
+    throw apiError("Fitur Penilaian Staf sudah dinonaktifkan.", 404);
+    /* Riwayat tabel evaluations dipertahankan untuk keamanan data lama, tetapi
+       tidak lagi tersedia sebagai fitur aplikasi. */
+    /*
     const records = await getRows("evaluations");
     return {
       ok: true,
@@ -1247,8 +1296,11 @@ async function handleAction(body) {
         (actor.role === "KOOR KP" && item.division === actor.division) ||
         item.staffId === actor.id)
     };
+    */
   }
   if (action === "submitEvaluation") {
+    throw apiError("Fitur Penilaian Staf sudah dinonaktifkan.", 404);
+    /*
     if (!["HRD", "KOOR KP"].includes(actor.role)) throw apiError("Hanya HRD atau Koor KP yang dapat memberi penilaian.", 403);
     const staffId = String(data.staffId || data.targetId || "");
     const [targets] = await pool.execute("SELECT id, name, username, role, division FROM users WHERE id = ?", [staffId]);
@@ -1283,6 +1335,7 @@ async function handleAction(body) {
     }
     await audit(actor, "evaluation.submit", "evaluation", record.id, "Penilaian staf disimpan.");
     return { ok: true, record };
+    */
   }
   if (action === "getCorrectionRequests") {
     if (!["STAF", "HRD"].includes(actor.role)) throw apiError("Akses koreksi absensi ditolak.", 403);
@@ -1412,6 +1465,7 @@ async function handleAction(body) {
     return { ok: true, dataUrl: `data:${media.mime_type};base64,${Buffer.from(media.content).toString("base64")}` };
   }
   if (action === "getDocuments") {
+    if (actor.role === "KOOR KP") throw apiError("Pusat Dokumen tidak tersedia untuk KOOR KP.", 403);
     const status = String(data.status || "active");
     if (!["active", "archived"].includes(status)) throw apiError("Filter status dokumen tidak valid.");
     if (actor.role !== "HRD" && status !== "active") throw apiError("Arsip dokumen hanya dapat diakses HRD.", 403);
@@ -1532,6 +1586,7 @@ async function handleAction(body) {
     return { ok: true, document: doc };
   }
   if (action === "downloadDocument" || action === "getDocument") {
+    if (actor.role === "KOOR KP") throw apiError("Pusat Dokumen tidak tersedia untuk KOOR KP.", 403);
     const doc = await getRecord("documents", String(data.documentId || ""));
     if (!doc || (actor.role !== "HRD" && doc.status !== "active")) throw apiError("Dokumen tidak ditemukan.", 404);
     const [files] = await pool.execute("SELECT mime_type, content FROM media WHERE id = ?", [doc.mediaId]);

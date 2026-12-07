@@ -129,7 +129,7 @@ function renderHrdWarnings(){
         <div class="table-wrapper">
             <table>
                 <thead>
-                    <tr><th>No. SP</th><th>Penerima</th><th>Role / Divisi</th><th>Tingkat</th><th>Alasan</th><th>Diterbitkan</th><th>Berlaku hingga</th><th>Status</th><th>Aksi</th></tr>
+                    <tr><th>No. SP</th><th>Penerima</th><th>Role / Divisi</th><th>Tingkat</th><th>Alasan</th><th>Diterbitkan</th><th>Berlaku hingga</th><th>Dokumen</th><th>Status</th><th>Aksi</th></tr>
                 </thead>
                 <tbody>
                     ${list.map(w=>`
@@ -141,6 +141,7 @@ function renderHrdWarnings(){
                             <td title="${escapeHTML(w.reason)}">${escapeHTML(spShort(w.reason, 40))}</td>
                             <td>${w.issuedAt ? escapeHTML(formatDateTimeWIB(w.issuedAt)) : "-"}</td>
                             <td>${w.validUntil ? escapeHTML(spDateLabel(w.validUntil)) : "-"}</td>
+                            <td>${w.attachment ? `<button class="btn btn-outline" style="padding:6px 8px;" onclick="event.stopPropagation();downloadWarningAttachment('${jsId(w.id)}')" title="Buka PDF"><i class="fa-solid fa-file-pdf"></i></button>` : "-"}</td>
                             <td>${spReadBadge(w)}</td>
                             <td><div class="row-actions">
                                 <button class="btn btn-outline" style="padding:7px 9px;" title="Lihat" onclick="openWarningDetail('${jsId(w.id)}')"><i class="fa-solid fa-eye"></i></button>
@@ -168,7 +169,8 @@ function openWarningForm(){
         (koor.length ? `<optgroup label="Koor KP">${koor.map(opt).join("")}</optgroup>` : "") +
         (staf.length ? `<optgroup label="Staf">${staf.map(opt).join("")}</optgroup>` : "");
     document.getElementById("spLevel").value = "SP1";
-    ["spReason","spAction","spValidUntil"].forEach(id=>{ document.getElementById(id).value = ""; });
+    ["spReason","spAction","spValidUntil","spPdfFile"].forEach(id=>{ const el=document.getElementById(id); if(el)el.value = ""; });
+    const pdfInfo=document.getElementById("spPdfInfo"); if(pdfInfo)pdfInfo.textContent="Hanya PDF, maksimal 3 MiB.";
     document.getElementById("spHint").innerHTML = "";
     const btn = document.getElementById("spSubmitBtn");
     if(btn) btn.disabled = false;
@@ -200,6 +202,18 @@ function onWarningTargetChange(){
     hint.innerHTML = parts.join("<br>");
 }
 
+function readWarningPdf(file){
+    return new Promise((resolve,reject)=>{
+        if(!file) return resolve(null);
+        if((file.type && file.type!=="application/pdf") || !/\.pdf$/i.test(file.name)) return reject(new Error("Dokumen SP harus berformat PDF."));
+        if(file.size>3*1024*1024) return reject(new Error("Ukuran dokumen SP maksimal 3 MiB."));
+        const reader=new FileReader();
+        reader.onerror=()=>reject(new Error("Dokumen SP gagal dibaca."));
+        reader.onload=()=>resolve({fileName:file.name,mimeType:"application/pdf",base64:String(reader.result).split(",")[1]||""});
+        reader.readAsDataURL(file);
+    });
+}
+
 async function submitWarning(){
     if(currentUser?.role!=="HRD"){ toast("Hanya HRD yang dapat menerbitkan SP.","error"); return; }
     const targetId = document.getElementById("spTarget").value;
@@ -207,6 +221,7 @@ async function submitWarning(){
     const reason = document.getElementById("spReason").value.trim();
     const action = document.getElementById("spAction").value.trim();
     const validUntil = document.getElementById("spValidUntil").value;
+    const pdfFile = document.getElementById("spPdfFile")?.files?.[0] || null;
 
     if(!targetId){ toast("Pilih penerima SP.","error"); return; }
     if(!SP_LEVEL_ORDER[level]){ toast("Tingkat SP tidak valid.","error"); return; }
@@ -222,6 +237,8 @@ async function submitWarning(){
 
     const payload = { id:spNewId(), targetId, level, reason, action:action||null, validUntil:validUntil||null };
     try{
+        const pdf=await readWarningPdf(pdfFile);
+        if(pdf) Object.assign(payload,{pdfFileName:pdf.fileName,pdfMimeType:pdf.mimeType,pdfBase64:pdf.base64});
         let record;
         if(spUseCloud()){
             // id dibuat di klien sehingga server mengenali pengiriman ulang (tidak menerbitkan dobel).
@@ -233,9 +250,11 @@ async function submitWarning(){
                 targetName:target.name, targetUsername:target.username,
                 targetRole:target.role, targetDivision:target.division || null,
                 issuedBy:currentUser.id, issuedByName:currentUser.name,
-                issuedAt:new Date().toISOString(), readAt:null
+                issuedAt:new Date().toISOString(), readAt:null,
+                attachment:pdf?{fileName:pdf.fileName,mimeType:pdf.mimeType,fileSize:Math.floor(pdf.base64.length*3/4),base64:pdf.base64}:null
             });
         }
+        delete record.pdfBase64; delete record.pdfFileName; delete record.pdfMimeType;
         const list = spAll().filter(w=>w.id!==record.id);
         list.push(record);
         _localSave(DB.warnings, list);
@@ -324,6 +343,7 @@ function openWarningDetail(id){
                 <dt>Diterbitkan</dt><dd>${w.issuedAt ? escapeHTML(formatDateTimeWIB(w.issuedAt)) : "-"} oleh ${escapeHTML(w.issuedByName || "HRD")}</dd>
                 <dt>Berlaku hingga</dt><dd>${w.validUntil ? escapeHTML(spDateLabel(w.validUntil)) : "Tidak ditentukan"}</dd>
                 <dt>Status</dt><dd>${spReadBadge(w)}${w.readAt ? ` <span style="font-size:11px;color:#888;">${escapeHTML(formatDateTimeWIB(w.readAt))}</span>` : ""}</dd>
+            ${w.attachment ? `<dt>Dokumen</dt><dd><i class="fa-solid fa-file-pdf"></i> ${escapeHTML(w.attachment.fileName || "Surat Peringatan.pdf")}</dd>` : ""}
             </dl>
             <strong>Alasan / pelanggaran</strong>
             <div class="sp-text">${escapeHTML(w.reason)}</div>
@@ -332,11 +352,26 @@ function openWarningDetail(id){
 
     document.getElementById("warningDetailFooter").innerHTML = `
         ${isHrd ? `<button class="btn btn-danger" onclick="deleteWarning('${jsId(w.id)}')"><i class="fa-solid fa-trash"></i> Cabut SP</button>` : ""}
+        ${w.attachment ? `<button class="btn btn-outline" onclick="downloadWarningAttachment('${jsId(w.id)}')"><i class="fa-solid fa-file-arrow-down"></i> Buka PDF asli</button>` : ""}
         <button class="btn btn-outline" onclick="downloadWarningPDF('${jsId(w.id)}')"><i class="fa-solid fa-file-pdf"></i> Unduh PDF</button>
         <button class="btn btn-primary" onclick="closeModal('warningDetailModal')">Tutup</button>`;
     document.getElementById("warningDetailModal").classList.add("show");
 
     if(!isHrd && !w.readAt) markWarningRead(w.id);
+}
+
+async function downloadWarningAttachment(id){
+    const w=spAll().find(x=>x.id===id);
+    if(!w || !w.attachment){toast("Dokumen PDF tidak tersedia.","error");return;}
+    try{
+        const result=spUseCloud()?await cloudPost("downloadWarningAttachment",{id},1):null;
+        const base64=result?.base64 || w.attachment.base64;
+        if(!base64) throw new Error("Dokumen PDF belum tersedia di perangkat ini.");
+        const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+        const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+        const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener";a.download=w.attachment.fileName||"surat-peringatan.pdf";document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(err){toast("Gagal membuka dokumen: "+(err.message||err),"error");}
 }
 
 async function markWarningRead(id){
