@@ -6071,7 +6071,9 @@ async function deleteSession(id,type,button){
 
     return withQRButtonLoading(button,"Menghapus QR...",async()=>{
     try{
-        await cloudPost("deleteSession",{sessionId:id},1);
+        if(typeof cloudSyncEnabled!=="undefined" && cloudSyncEnabled){
+            await cloudPost("deleteSession",{sessionId:id},1);
+        }
         _localSave(DB.sessions,sessions.filter(s=>s.id!==id));
         _localSave(DB.attendance,load(DB.attendance).filter(a=>a.sessionId!==id));
         _localSave(DB.permits,load(DB.permits).filter(p=>p.sessionId!==id));
@@ -6153,7 +6155,7 @@ function renderQRSessionList(type){
                                 <button class="btn btn-outline" style="padding:7px 9px;" ${(currentUser.role==="KOOR KP" && s.attendanceSubmitted) ? 'disabled title="Sesi sudah disubmit dan terkunci."' : ""} onclick="openEditQRSession('${jsId(s.id)}','${type}')" aria-label="Edit QR sesi ${escapeHTML(s.activity)}">
                                     <i class="fa-solid fa-pen"></i>
                                 </button>
-                                <button class="btn btn-danger" style="padding:7px 9px;" ${(currentUser.role==="KOOR KP" && s.attendanceSubmitted) ? 'disabled title="Sudah disubmit. Hanya HRD yang dapat menghapus."' : ""} onclick="deleteSession('${jsId(s.id)}','${type}')" aria-label="Hapus sesi ${escapeHTML(s.activity)}">
+                        <button class="btn btn-danger" style="padding:7px 9px;" ${(currentUser.role==="KOOR KP" && s.attendanceSubmitted) ? 'disabled title="Sudah disubmit. Hanya HRD yang dapat menghapus."' : ""} onclick="deleteSession('${jsId(s.id)}','${type}',this)" aria-label="Hapus sesi ${escapeHTML(s.activity)}">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
                             </div></td>
