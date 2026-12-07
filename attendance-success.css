@@ -8,7 +8,7 @@
   padding:20px;
   overflow-y:auto;
   overscroll-behavior:contain;
-  background:rgba(12,14,20,.78);
+  background:rgba(20,20,20,.78);
   -webkit-backdrop-filter:blur(2px);
   backdrop-filter:blur(2px);
   opacity:0;
@@ -20,16 +20,16 @@
   visibility:visible;
 }
 .attendance-success-card{
-  width:min(100%,585px);
-  max-height:min(90dvh,760px);
+  width:min(100%,584px);
+  max-height:min(88dvh,720px);
   overflow-y:auto;
   display:flex;
   flex-direction:column;
   align-items:center;
   gap:0;
   margin:auto;
-  padding:42px clamp(22px,5vw,34px) 30px;
-  border-radius:28px;
+  padding:48px clamp(22px,5vw,34px) 32px;
+  border-radius:26px;
   background:#fff;
   color:#20232b;
   text-align:center;
@@ -50,11 +50,11 @@
 }
 .attendance-success-icon-wrap{
   position:relative;
-  width:164px;
-  height:164px;
+  width:174px;
+  height:174px;
   display:grid;
   place-items:center;
-  margin:25px 0 23px;
+  margin:26px 0 24px;
 }
 .attendance-success-icon-wrap::before{
   content:"";
@@ -78,8 +78,8 @@
 .attendance-success-emblem{
   position:relative;
   z-index:1;
-  width:132px;
-  height:132px;
+  width:140px;
+  height:140px;
   display:grid;
   place-items:center;
   clip-path:polygon(50% 0%,61% 7%,74% 4%,82% 15%,95% 24%,90% 38%,100% 50%,90% 62%,95% 76%,82% 85%,74% 96%,61% 93%,50% 100%,39% 93%,26% 96%,18% 85%,5% 76%,10% 62%,0% 50%,10% 38%,5% 24%,18% 15%,26% 4%,39% 7%);
@@ -88,7 +88,7 @@
   filter:drop-shadow(0 9px 15px rgba(5,185,128,.22));
 }
 .attendance-success-emblem i{
-  font-size:58px;
+  font-size:62px;
   font-weight:900;
 }
 .attendance-success-message{
@@ -96,6 +96,7 @@
   color:#4d515b;
   font-size:clamp(15px,3.5vw,18px);
   font-weight:500;
+  letter-spacing:.01em;
   line-height:1.55;
 }
 .attendance-success-detail{
@@ -124,8 +125,8 @@
   margin-top:22px;
   padding:14px 20px;
   border:0;
-  border-radius:14px;
-  background:linear-gradient(100deg,#e50914 0%,#c80b16 100%);
+  border-radius:13px;
+  background:#d92828;
   color:#fff;
   font-family:inherit;
   font-size:16px;
@@ -151,16 +152,16 @@
   .attendance-success-overlay{padding:16px}
   .attendance-success-card{
     width:100%;
-    padding:32px 22px 22px;
+    padding:34px 22px 22px;
     border-radius:24px;
   }
   .attendance-success-icon-wrap{
-    width:146px;
-    height:146px;
+    width:150px;
+    height:150px;
     margin:22px 0 19px;
   }
-  .attendance-success-emblem{width:118px;height:118px}
-  .attendance-success-emblem i{font-size:52px}
+  .attendance-success-emblem{width:122px;height:122px}
+  .attendance-success-emblem i{font-size:54px}
   .attendance-success-done{min-height:56px;margin-top:19px}
 }
 @media(prefers-reduced-motion:reduce){
