@@ -996,8 +996,12 @@ async function finalizeAttendance(session,token,location,photo){
 
     if(!cloudSyncEnabled){
         attendance.push(record);_localSave(DB.attendance,attendance);
-        failToast("Tersimpan di perangkat saja, belum terkirim.");
+        if(typeof window.NEVNotifications!=="undefined"&&typeof window.NEVNotifications.add==="function"){
+            window.NEVNotifications.add({id:"attendance:"+record.id,title:"Presensi berhasil",body:"Presensi "+String(session.activity||"kegiatan")+" tersimpan di perangkat dan menunggu sinkronisasi.",kind:"attendance",when:record.checkIn,action:"staf-history"});
+        }
+        if(typeof showAttendanceSuccessModal==="function") showAttendanceSuccessModal(session,record);
         const manualInput=document.getElementById("manualToken");if(manualInput)manualInput.value="";
+        updateScannerStatus(`Berhasil hadir: ${session.activity}${session.division!=="-"?" �?� "+session.division:""}`,"success");
         renderAll();return;
     }
 
@@ -1009,7 +1013,10 @@ async function finalizeAttendance(session,token,location,photo){
         const list=load(DB.attendance)||[];
         if(!list.some(a=>a.id===saved.id||(a.sessionId===saved.sessionId&&a.userId===saved.userId))) list.push(saved);
         _localSave(DB.attendance,list);
-        toast("Absensi berhasil.","success");
+        if(window.NEVNotifications&&typeof window.NEVNotifications.add==="function"){
+            window.NEVNotifications.add({id:"attendance:"+(saved.id||record.id),title:"Presensi berhasil",body:"Presensi "+String(session.activity||"kegiatan")+" berhasil tercatat.",kind:"attendance",when:saved.checkIn||record.checkIn,action:"staf-history"});
+        }
+        if(typeof showAttendanceSuccessModal==="function") showAttendanceSuccessModal(session,saved);
         updateScannerStatus(`Berhasil hadir: ${session.activity}${session.division!=="-"?" • "+session.division:""}`,"success");
         const manualInput=document.getElementById("manualToken");if(manualInput)manualInput.value="";
         renderAll();
