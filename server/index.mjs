@@ -787,6 +787,9 @@ async function addAttendance(actor, data) {
   const lat = Number.isFinite(Number(data.lat)) ? Number(data.lat) : null;
   const lng = Number.isFinite(Number(data.lng)) ? Number(data.lng) : null;
   const target = await targetGeofence(session);
+  if (!target) {
+    throw apiError("Lokasi presensi belum dikonfigurasi HRD. Presensi belum dapat dilakukan.", 409);
+  }
   if (target) {
     if (lat === null || lng === null) throw apiError("Lokasi perangkat tidak terbaca. Aktifkan GPS lalu coba lagi.");
     const distance = distanceMeters(lat, lng, target.lat, target.lng);

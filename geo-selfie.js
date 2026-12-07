@@ -358,19 +358,24 @@ async function checkGeofence(session){
     });
     const location=position&&position.location||null;
 
+    // Presensi selalu membutuhkan titik dan radius yang dikonfigurasi HRD.
+    // Tanpa target, jangan menganggap lokasi valid secara default.
+    if(!target){
+        return {
+            enforced:true, ok:false, configurationMissing:true, location,
+            distance:null, radius:null, source:"none", error:new Error("Lokasi presensi belum dikonfigurasi HRD.")
+        };
+    }
+
     if(!location){
         return {
-            enforced:!!target,
-            ok:!target,
+            enforced:true,
+            ok:false,
             location:null,
-            distance:null,
-            radius:target?target.radius:settings.radius,
+            radius:target.radius,
             source,
             error:position&&position.error
         };
-    }
-    if(!target){
-        return {enforced:false,ok:true,distance:null,radius:settings.radius,location,source};
     }
     const distance=haversineDistance(location.lat,location.lng,target.lat,target.lng);
     return {enforced:true,ok:distance<=target.radius,distance,radius:target.radius,location,source};
@@ -552,7 +557,11 @@ function beginAttendanceCapture(session,token){
         attempt.location=result.location;
         attempt.locationOk=result.ok;
         const originLabel=result.source==="session"?"kegiatan ini":"kantor";
-        if(result.enforced){
+        if(result.configurationMissing){
+            statusEl.textContent="Lokasi presensi belum dikonfigurasi HRD. Absensi belum dapat dilakukan.";
+            statusEl.style.background="#fee2e2";
+            statusEl.style.color="#b91c1c";
+        }else if(result.enforced){
             if(result.ok){
                 statusEl.textContent=`Lokasi valid (±${Math.round(result.distance)} m dari titik ${originLabel}).`;
                 statusEl.style.background="#dcfce7";
@@ -566,13 +575,6 @@ function beginAttendanceCapture(session,token){
                 statusEl.style.background="#fee2e2";
                 statusEl.style.color="#b91c1c";
             }
-        }else{
-            attempt.locationOk=true;
-            statusEl.textContent=result.location
-                ?"Lokasi tercatat (validasi radius belum diaktifkan untuk kegiatan/kantor ini)."
-                :"Lokasi tidak tersedia, namun validasi radius tidak diaktifkan sehingga absen tetap dapat dilanjutkan.";
-            statusEl.style.background="#f7f7f7";
-            statusEl.style.color="#555";
         }
     }).catch(error=>{
         if(pendingAttendance!==attempt)return;
