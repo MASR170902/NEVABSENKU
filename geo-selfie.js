@@ -342,7 +342,11 @@ function getAttendanceGeofenceConfig(session){
     const officeGeo=(settings.geofenceEnabled && settings.officeLat!=null && settings.officeLng!=null)
         ?{lat:settings.officeLat,lng:settings.officeLng,radius:settings.radius}
         :null;
-    return {settings,target:sessionGeo||officeGeo,source:sessionGeo?"session":"office"};
+    // QR Ngoprek milik Koor KP tidak boleh otomatis memakai geofence kantor HRD.
+    // Jika Koor KP tidak mengaktifkan lokasi khusus, kegiatan ini bebas lokasi.
+    const isKoorSession=session && session.creatorRole==="KOOR KP";
+    const target=sessionGeo || (isKoorSession ? null : officeGeo);
+    return {settings,target,source:sessionGeo?"session":(target?"office":"none")};
 }
 
 function isAttendanceGeofenceRequired(session){

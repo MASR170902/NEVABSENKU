@@ -27,6 +27,7 @@ assert.match(geo,/if\(attendanceLocationRequest\) return attendanceLocationReque
 assert.match(geo,/Date\.now\(\)-cached\.timestamp<=config\.maximumAge/);
 assert.match(geo,/function isAttendanceGeofenceRequired\(session\)/);
 assert.match(geo,/maximumAge:target\?10000:30000/);
+assert.match(geo,/creatorRole==="KOOR KP"/);
 
 // Selfie camera and GPS start in the same capture flow; strict geofence waits only
 // when it is configured. No location check is skipped for an enforced geofence.
@@ -48,6 +49,8 @@ for(const required of [
 }
 assert.match(backend,/SELECT GET_LOCK\(\?, 5\)/);
 assert.match(backend,/await insertRecord\("attendance", record, connection\)/);
+assert.match(backend,/if \(session\.creatorRole === "KOOR KP"\) return null/);
+assert.match(backend,/const \{ token, \.\.\.safeSession \} = session/);
 assert.match(schema,/INDEX idx_attendance_session_user \(session_id, user_id\)/);
 assert.doesNotMatch(schema,/UNIQUE KEY uq_attendance_session_user/);
 

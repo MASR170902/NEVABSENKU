@@ -753,6 +753,9 @@ async function targetGeofence(session) {
   if (session.geoEnabled && session.geoLat != null && session.geoLng != null) {
     return { lat: Number(session.geoLat), lng: Number(session.geoLng), radius: Number(session.geoRadius) || 100, label: "lokasi kegiatan" };
   }
+  // Kegiatan Ngoprek Koor KP dapat berlangsung di lokasi mana pun. Jangan
+  // mewarisi geofence kantor HRD ketika Koor KP tidak mengatur lokasi khusus.
+  if (session.creatorRole === "KOOR KP") return null;
   const settings = await getSettings();
   if (settings.geofenceEnabled && settings.officeLat != null && settings.officeLng != null) {
     return { lat: Number(settings.officeLat), lng: Number(settings.officeLng), radius: Number(settings.radius) || 100, label: "lokasi kantor" };
@@ -1039,7 +1042,9 @@ async function handleAction(body) {
     const session = await findSessionByToken(String(data.token || ""));
     if (!session) throw apiError("Token QR tidak valid atau kegiatan sudah dihapus.");
     if (session.division && session.division !== "-" && session.division !== actor.division) throw apiError(`Kegiatan ini untuk divisi ${session.division}.`);
-    const { token, geoLat, geoLng, geoRadius, ...safeSession } = session;
+    // Koordinat sesi diperlukan klien untuk menampilkan/menjalankan validasi
+    // lokasi kegiatan. Token tetap tidak pernah dikirim kembali.
+    const { token, ...safeSession } = session;
     return { ok: true, session: safeSession };
   }
   if (action === "checkSession") {
