@@ -269,6 +269,14 @@ async function fetchCloudText(url,options,timeoutMs){
         const response=await fetch(url,requestOptions);
         const text=await response.text();
         if(!response.ok){
+            let parsedJson=null;
+            try{
+                const candidate=JSON.parse(text);
+                if(candidate && typeof candidate==="object" && !Array.isArray(candidate)) parsedJson=candidate;
+            }catch(_e){}
+            if(parsedJson && ("ok" in parsedJson || "error" in parsedJson || "authExpired" in parsedJson)){
+                return {response,text};
+            }
             const error=new Error("HTTP "+response.status+(response.statusText?" "+response.statusText:""));
             if(isTransientCloudError(error)) error.retryable=true;
             else error.fatal=true;
@@ -430,7 +438,26 @@ function queueCloudAction(action, data){
     const item={id:"Q-"+Date.now()+"-"+Math.random().toString(36).slice(2),action,data,createdAt:new Date().toISOString()};
     if(replaceable){
         const idx=q.findIndex(x=>x.action===action);
-        if(idx>=0)q[idx]=item;else q.push(item);
+        if(idx>=0){
+            if(["saveSessions","saveAttendance","savePermits"].includes(action) && Array.isArray(q[idx].data) && Array.isArray(data)){
+                const byId=new Map();
+                const merged=[];
+                q[idx].data.forEach(entry=>{
+                    if(entry && entry.id){ byId.set(entry.id,merged.length); }
+                    merged.push(entry);
+                });
+                data.forEach(entry=>{
+                    if(entry && entry.id && byId.has(entry.id)){
+                        merged[byId.get(entry.id)]=entry;
+                    }else{
+                        if(entry && entry.id) byId.set(entry.id,merged.length);
+                        merged.push(entry);
+                    }
+                });
+                item.data=merged;
+            }
+            q[idx]=item;
+        }else q.push(item);
     }else q.push(item);
     if(!setCloudQueue(q)) return null;
     cloudUnsynced=q.length;
@@ -523,7 +550,7 @@ async function cloudPost(action, data, retries){
                 if(!json || !json.ok){
                     const message=(json && json.error) || (res.status ? "HTTP "+res.status : "Server menolak permintaan.");
                     const e = new Error(message);
-                    if(isTransientCloudError(e)) e.retryable = true;
+                    if(res.status===429 || res.status>=500 || isTransientCloudError(e)) e.retryable = true;
                     else e.fatal = true;
                     throw e;
                 }
@@ -601,11 +628,34 @@ function sanitizeList(key,data){
     });
 }
 
+function filterPushPayload(key,data){
+    if(key!==DB.attendance || !Array.isArray(data) || typeof currentUser==="undefined" || !currentUser) return data;
+    const sessions=load(DB.sessions)||[];
+    const sessionById=new Map(sessions.map(s=>[s.id,s]));
+    return data.filter(item=>{
+        if(!item || !item.sessionId) return false;
+        const sess=sessionById.get(item.sessionId);
+        if(!sess) return false;
+        if(currentUser.role==="KOOR KP"){
+            return sess.creatorId===currentUser.id && sess.activity==="Ngoprek" &&
+                sess.division===currentUser.division && sess.attendanceSubmitted!==true;
+        }
+        if(currentUser.role==="HRD"){
+            return !(sess.creatorRole==="KOOR KP" && sess.attendanceSubmitted!==true);
+        }
+        return false;
+    });
+}
+
 function pushToCloud(key,data){
     if(!cloudSyncEnabled || !getAuthToken()) return Promise.resolve(false);
     const action=CLOUD_ACTION_BY_KEY[key];
     if(!action) return Promise.resolve(false);
-    const queuedId=queueCloudAction(action,data);
+    const payload=filterPushPayload(key,data);
+    if(key===DB.attendance && Array.isArray(payload) && payload.length===0){
+        return Promise.resolve(true);
+    }
+    const queuedId=queueCloudAction(action,payload);
     if(!queuedId){
         const err=new Error("Perubahan tersimpan lokal, tetapi antrean sinkronisasi gagal disimpan. Jangan refresh atau tutup halaman sebelum mengekspor/menyalin data lokal.");
         cloudLastError=err.message;
@@ -722,7 +772,7 @@ async function fetchCloudAll(){
             }
             if(!parsed || !parsed.ok){
                 const e=new Error((parsed&&parsed.error)||("HTTP "+(res.status||"?")));
-                if(isTransientCloudError(e))e.retryable=true;
+                if(res.status===429 || res.status>=500 || isTransientCloudError(e))e.retryable=true;
                 throw e;
             }
             return parsed;
@@ -1092,6 +1142,8 @@ async function wakeCloudBootstrap(){
             if(!load(DB.settings) || Array.isArray(load(DB.settings))){
                 _localSave(DB.settings,{officeLat:null,officeLng:null,radius:100,geofenceEnabled:false});
             }
+        }else{
+            throw new Error((boot&&boot.error)||"Bootstrap cloud gagal.");
         }
     }catch(e){
         cloudLastError=friendlyCloudError(e);console.warn("Bootstrap cloud gagal:",e);updateCloudBadge();

@@ -7097,7 +7097,10 @@ async function submitKoorSessionAttendance(){
             // Pastikan perubahan terakhir sudah sampai ke server SEBELUM sesi dikunci,
             // kalau tidak, edit yang baru dilakukan bisa ditolak karena sesi sudah terkunci.
             if(typeof flushCloudQueue==="function") await flushCloudQueue();
-            await cloudPost("saveAttendance", load(DB.attendance), 1);
+            const sessionAttendance = load(DB.attendance).filter(a => a && a.sessionId === session.id);
+            if(sessionAttendance.length){
+                await cloudPost("saveAttendance", sessionAttendance, 1);
+            }
             result=await cloudPost("submitSessionAttendance",{ sessionId:session.id },1);
         }else{
             result={ session:{ active:false, attendanceSubmitted:true, submittedAt:new Date().toISOString(),
@@ -7201,15 +7204,17 @@ async function performSaveAttendanceEdit(){
         const duplicate=attendance.find(a=>a.sessionId===session.id && a.userId===staff.id);
         if(duplicate){
             duplicate.status=status;
+            record=duplicate;
         }else{
-            attendance.push({
+            record={
                 id: "ATT-"+Date.now(), sessionId: session.id, token: session.token,
                 userId: staff.id, userName: staff.name, username: staff.username,
                 activity: session.activity, division: session.division, date: session.date,
                 checkIn: new Date().toISOString(), status,
                 creatorId: session.creatorId, creatorRole: session.creatorRole,
                 markedManuallyBy: currentUser.id
-            });
+            };
+            attendance.push(record);
         }
     } else {
         closeModal("editAttendanceModal"); return;
@@ -7220,7 +7225,7 @@ async function performSaveAttendanceEdit(){
     renderSessionStaffStatus();
     if(typeof cloudSyncEnabled!=="undefined" && cloudSyncEnabled){
         try{
-            const synced=await pushToCloud(DB.attendance,attendance);
+            const synced=await pushToCloud(DB.attendance,[record]);
             if(!synced) throw new Error("Perubahan masih menunggu sinkronisasi.");
             closeModal("editAttendanceModal");
             toast("Status absensi berhasil disimpan ke server.", "success");
@@ -8168,7 +8173,12 @@ function approvePermit(id){
     permit.reviewedBy = currentUser.id;
     permit.reviewedByName = currentUser.name;
     permit.reviewedAt = new Date().toISOString();
-    save(DB.permits, permits);
+    if(typeof pushToCloud==="function" && typeof _localSave==="function"){
+        _localSave(DB.permits, permits);
+        pushToCloud(DB.permits, [permit]).catch(()=>{});
+    }else{
+        save(DB.permits, permits);
+    }
 
     // Buat/perbarui catatan absensi supaya muncul di Rekap Absensi lengkap dengan bukti fotonya.
     const attendance = load(DB.attendance);
@@ -8178,7 +8188,7 @@ function approvePermit(id){
         record.photo = permit.photo;
         record.permitId = permit.id;
     }else{
-        attendance.push({
+        record = {
             id: "ATT-"+Date.now(), sessionId: permit.sessionId, token: null,
             userId: permit.userId, userName: permit.userName, username: permit.username,
             activity: permit.sessionActivity, division: permit.sessionDivision, date: permit.sessionDate,
@@ -8186,9 +8196,15 @@ function approvePermit(id){
             creatorId: permit.sessionCreatorId, creatorRole: permit.sessionCreatorRole,
             lat: null, lng: null, photo: permit.photo,
             permitId: permit.id, approvedFromPermit: true
-        });
+        };
+        attendance.push(record);
     }
-    save(DB.attendance, attendance);
+    if(typeof pushToCloud==="function" && typeof _localSave==="function"){
+        _localSave(DB.attendance, attendance);
+        pushToCloud(DB.attendance, [record]).catch(()=>{});
+    }else{
+        save(DB.attendance, attendance);
+    }
 
     renderPermitApproval(currentUser.role==="HRD" ? "hrd" : "koor");
     renderAll();
@@ -8209,7 +8225,12 @@ function rejectPermit(id){
     permit.reviewedByName = currentUser.name;
     permit.reviewedAt = new Date().toISOString();
     permit.reviewNote = note.trim() || null;
-    save(DB.permits, permits);
+    if(typeof pushToCloud==="function" && typeof _localSave==="function"){
+        _localSave(DB.permits, permits);
+        pushToCloud(DB.permits, [permit]).catch(()=>{});
+    }else{
+        save(DB.permits, permits);
+    }
 
     renderPermitApproval(currentUser.role==="HRD" ? "hrd" : "koor");
     toast(`Pengajuan ${permit.type} dari ${permit.userName} ditolak.`, "success");
@@ -8792,7 +8813,7 @@ function consumePendingAttendance(){
 <script src="staff-mobile.js?v=8"></script>
 
 <!-- File tambahan: sinkronisasi terpusat ke backend MariaDB -->
-<script src="cloud-sync.js?v=2"></script>
+<script src="cloud-sync.js?v=3"></script>
 
 <!-- File tambahan: Surat Peringatan (SP) dari HRD ke staf / Koor KP -->
 <script src="sp-warning.js"></script>

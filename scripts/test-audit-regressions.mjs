@@ -85,6 +85,45 @@ await assert.rejects(
   timeoutContext.fetchCloudText("/api", { method: "POST" }, 5),
   error => /melewati batas 1 detik/.test(error.message) && error.retryable === true
 );
+
+const json401Context = {
+  AbortController,
+  setTimeout,
+  clearTimeout,
+  isTransientCloudError: () => false,
+  fetch: async () => ({
+    ok: false,
+    status: 401,
+    statusText: "Unauthorized",
+    text: async () => JSON.stringify({ ok: false, error: "Sesi login telah berakhir.", authExpired: true })
+  })
+};
+vm.runInNewContext(fetchHelper, json401Context);
+const auth401Result = await json401Context.fetchCloudText("/api", { method: "POST" }, 5000);
+assert.equal(auth401Result.response.status, 401);
+assert.match(auth401Result.text, /"authExpired":true/);
+
+const html502Context = {
+  AbortController,
+  setTimeout,
+  clearTimeout,
+  isTransientCloudError: err => /http 5\d\d/i.test(err.message),
+  fetch: async () => ({
+    ok: false,
+    status: 502,
+    statusText: "Bad Gateway",
+    text: async () => "<html><body>Bad Gateway</body></html>"
+  })
+};
+vm.runInNewContext(fetchHelper, html502Context);
+await assert.rejects(
+  html502Context.fetchCloudText("/api", { method: "POST" }, 5000),
+  error => /HTTP 502/.test(error.message) && error.retryable === true
+);
+
+assert.match(html, /load\(DB\.attendance\)\.filter\(a => a && a\.sessionId === session\.id\)/);
+assert.match(html, /pushToCloud\(DB\.attendance,\[record\]\)/);
+assert.match(cloud, /function filterPushPayload\(key,data\)/);
 assert.match(cloud, /const CLOUD_API_URL = "\/api"/);
 assert.doesNotMatch(cloud, /CLOUD_SCRIPT_URL|script\.google\.com/);
 
