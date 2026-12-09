@@ -161,23 +161,31 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <link rel="stylesheet"
-href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+integrity="sha384-PPIZEGYM1v8zp5Py7UjFb79S58UeqCL9pYVnVPURKEqvioPROaVAJKKLzvH2rDnI"
+crossorigin="anonymous">
 
 <!-- QR Generator -->
 <!-- QR Generator: defer agar tidak menghambat parsing HTML; tersedia sebelum interaksi halaman. -->
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
+integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"
+crossorigin="anonymous"></script>
 
 <!-- Library berat dimuat saat fiturnya benar-benar digunakan. -->
 <script>
 (function(){
     const pending = Object.create(null);
-    window.nevLoadScript = function(key, src, ready){
+    window.nevLoadScript = function(key, src, ready, integrity){
         if(ready && ready()) return Promise.resolve();
         if(pending[key]) return pending[key];
         pending[key] = new Promise((resolve,reject)=>{
             const script=document.createElement("script");
             script.src=src;
             script.async=true;
+            if(integrity){
+                script.integrity=integrity;
+                script.crossOrigin="anonymous";
+            }
             script.onload=()=>{
                 if(ready && !ready()){
                     delete pending[key];
@@ -197,21 +205,25 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
     };
     window.ensureNevXlsx = ()=>window.nevLoadScript(
         "xlsx","https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
-        ()=>!!window.XLSX
+        ()=>!!window.XLSX,
+        "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
     );
     window.ensureNevPdf = async()=>{
         await window.nevLoadScript(
             "jspdf","https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
-            ()=>!!(window.jspdf && window.jspdf.jsPDF)
+            ()=>!!(window.jspdf && window.jspdf.jsPDF),
+            "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"
         );
         await window.nevLoadScript(
             "jspdf-autotable","https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js",
-            ()=>!!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable)
+            ()=>!!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable),
+            "sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3"
         );
     };
     window.ensureNevQrScanner = ()=>window.nevLoadScript(
         "html5-qrcode","https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js",
-        ()=>!!(window.Html5Qrcode && window.Html5QrcodeSupportedFormats)
+        ()=>!!(window.Html5Qrcode && window.Html5QrcodeSupportedFormats),
+        "sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+"
     );
 })();
 </script>
@@ -8806,7 +8818,7 @@ function consumePendingAttendance(){
 <script src="responsive-navigation.js?v=8"></script>
 
 <!-- File tambahan: fitur lokasi (geofencing) & selfie capture -->
-<script src="geo-selfie.js?v=2"></script>
+<script src="geo-selfie.js?v=3"></script>
 
 <!-- Adapter dashboard/profil STAF harus tersedia sebelum cloud-sync.js
      memulihkan sesi tersimpan dan langsung merender dashboard. -->

@@ -126,5 +126,15 @@ assert.match(html, /pushToCloud\(DB\.attendance,\[record\]\)/);
 assert.match(cloud, /function filterPushPayload\(key,data\)/);
 assert.match(cloud, /const CLOUD_API_URL = "\/api"/);
 assert.doesNotMatch(cloud, /CLOUD_SCRIPT_URL|script\.google\.com/);
+assert.match(backend, /"Strict-Transport-Security": "max-age=31536000; includeSubDomains"/);
+assert.match(backend, /"X-Content-Type-Options": "nosniff"/);
+assert.match(backend, /"X-Frame-Options": "DENY"/);
+assert.match(backend, /"Referrer-Policy": "strict-origin-when-cross-origin"/);
+assert.match(backend, /"Cross-Origin-Opener-Policy": "same-origin"/);
+assert.match(backend, /"Cross-Origin-Resource-Policy": "same-origin"/);
+assert.match(backend, /function buildHtmlCsp\(nonce\)/);
+assert.match(backend, /script-src 'self' 'nonce-\$\{nonce\}'/);
+assert.match(html, /all\.min\.css"[\s\S]*integrity="sha384-/);
+assert.match(html, /qrcode\.min\.js"[\s\S]*integrity="sha384-/);
 
 console.log("PASS: role privacy, API authentication, attendance checks, MariaDB media access, HRD-only backups/photo cleanup, and request timeouts.");

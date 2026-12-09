@@ -25,22 +25,33 @@ diblokir) dan tile cadangan (jika tile OpenStreetMap ditolak).
 
 let leafletPromise = null;
 
-function loadExternalScript(src){
+const LEAFLET_JS_INTEGRITY = "sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH";
+const LEAFLET_CSS_INTEGRITY = "sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H";
+
+function loadExternalScript(src, integrity){
     return new Promise((resolve, reject)=>{
         const el = document.createElement("script");
         el.src = src;
         el.async = true;
+        if(integrity){
+            el.integrity = integrity;
+            el.crossOrigin = "anonymous";
+        }
         el.onload = ()=> resolve();
         el.onerror = ()=>{ el.remove(); reject(new Error("Gagal memuat " + src)); };
         document.head.appendChild(el);
     });
 }
 
-function loadExternalCss(href){
+function loadExternalCss(href, integrity){
     return new Promise(resolve=>{
         const el = document.createElement("link");
         el.rel = "stylesheet";
         el.href = href;
+        if(integrity){
+            el.integrity = integrity;
+            el.crossOrigin = "anonymous";
+        }
         el.onload = ()=> resolve(true);
         el.onerror = ()=>{ el.remove(); resolve(false); };
         document.head.appendChild(el);
@@ -62,7 +73,7 @@ function ensureLeaflet(){
     if(window.L && L.map){
         return leafletCssApplied()
             ? Promise.resolve(L)
-            : loadExternalCss("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css").then(()=> L);
+            : loadExternalCss("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css", LEAFLET_CSS_INTEGRITY).then(()=> L);
     }
     if(leafletPromise) return leafletPromise;
 
@@ -75,9 +86,9 @@ function ensureLeaflet(){
     leafletPromise = (async()=>{
         for(const base of sources){
             try{
-                await loadExternalScript(base + "leaflet.js");
+                await loadExternalScript(base + "leaflet.js", LEAFLET_JS_INTEGRITY);
                 if(window.L && L.map){
-                    if(!leafletCssApplied()) await loadExternalCss(base + "leaflet.css");
+                    if(!leafletCssApplied()) await loadExternalCss(base + "leaflet.css", LEAFLET_CSS_INTEGRITY);
                     return L;
                 }
             }catch(e){ console.warn("Leaflet dari", base, "gagal:", e); }

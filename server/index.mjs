@@ -64,6 +64,39 @@ const pool = mysql.createPool({
 
 const app = express();
 app.disable("x-powered-by");
+
+function buildHtmlCsp(nonce) {
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    `script-src 'self' 'nonce-${nonce}' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://unpkg.com https://cdn.jsdelivr.net`,
+    "script-src-attr 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://unpkg.com https://cdn.jsdelivr.net",
+    "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:",
+    "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://cdnjs.cloudflare.com https://unpkg.com https://cdn.jsdelivr.net",
+    "connect-src 'self'",
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:"
+  ].join("; ");
+}
+
+app.use((_request, response, next) => {
+  response.set({
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(self), geolocation=(self), microphone=()",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"
+  });
+  next();
+});
+
 app.use(express.json({ limit: MAX_BODY_BYTES, type: ["application/json", "text/plain"] }));
 
 function apiError(message, status = 400) {
@@ -1750,7 +1783,24 @@ const publicFiles = new Set(fs.readdirSync(ROOT, { withFileTypes: true })
   .filter(entry => entry.isFile() && /\.(?:html|css|js|svg|png|webp)$/i.test(entry.name))
   .map(entry => entry.name));
 
-app.get("/", (_request, response) => response.sendFile(path.join(ROOT, "index.html")));
+const indexHtmlTemplate = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+
+function serveIndexHtml(_request, response) {
+  const nonce = crypto.randomBytes(16).toString("base64");
+  const html = indexHtmlTemplate.replace(
+    /<script\b(?![^>]*\bnonce=)([^>]*)>/gi,
+    `<script nonce="${nonce}"$1>`
+  );
+  response.set({
+    "Cache-Control": "no-store",
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": buildHtmlCsp(nonce)
+  });
+  response.send(html);
+}
+
+app.get("/", serveIndexHtml);
+app.get("/index.html", serveIndexHtml);
 app.get("/:file", (request, response, next) => {
   if (!publicFiles.has(request.params.file)) return next();
   response.sendFile(path.join(ROOT, request.params.file));
