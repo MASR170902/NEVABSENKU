@@ -1033,6 +1033,16 @@ async function reviewAspiration(actor, data) {
   return { ok: true, aspiration };
 }
 
+async function deleteStaffFeedback(actor, data, entity, label, action) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat menghapus data ini.", 403);
+  const id = String(data?.[entity === "complaints" ? "complaintId" : "aspirationId"] || "");
+  const record = await getRecord(entity, id);
+  if (!record) throw apiError(`${label} tidak ditemukan.`, 404);
+  await deleteRecord(entity, id);
+  await audit(actor, action, entity === "complaints" ? "complaint" : "aspiration", id, `${label} dihapus.`);
+  return { ok: true };
+}
+
 async function handleAction(body) {
   const action = String(body.action || "");
   const data = body.data && typeof body.data === "object" ? body.data : {};
@@ -1284,6 +1294,7 @@ async function handleAction(body) {
     return { ok: true, complaint: record };
   }
   if (action === "reviewComplaint") return reviewComplaint(actor, data);
+  if (action === "deleteComplaint") return deleteStaffFeedback(actor, data, "complaints", "Pengaduan", "complaint.delete");
   if (action === "getAspirations") {
     if (!["STAF", "HRD"].includes(actor.role)) throw apiError("Akses aspirasi ditolak.", 403);
     const records = await getRows("aspirations");
@@ -1325,6 +1336,7 @@ async function handleAction(body) {
     return { ok: true, aspiration: record };
   }
   if (action === "reviewAspiration") return reviewAspiration(actor, data);
+  if (action === "deleteAspiration") return deleteStaffFeedback(actor, data, "aspirations", "Aspirasi", "aspiration.delete");
   if (action === "getEvaluations") {
     throw apiError("Fitur Penilaian Staf sudah dinonaktifkan.", 404);
     /* Riwayat tabel evaluations dipertahankan untuk keamanan data lama, tetapi

@@ -92,15 +92,33 @@
    return '<article class="complaint-ticket complaint-ticket-hrd" data-complaint-id="'+escapeHtml(item.id)+'">'+
     '<div class="complaint-ticket-heading"><div><span class="complaint-category">'+escapeHtml(item.category)+'</span><h4>'+escapeHtml(item.subject)+'</h4><small>'+escapeHtml(item.staffName)+' · '+escapeHtml(item.staffUsername)+' · '+escapeHtml(item.division||"-")+'</small><small>'+escapeHtml(dateLabel(item.submittedAt))+'</small></div>'+statusBadge(item.status)+'</div>'+
     '<p class="complaint-ticket-message">'+messageHtml(item.message)+'</p>'+
-    '<div class="complaint-review-form"><label>Status penanganan<select class="form-control complaint-review-status">'+options+'</select></label>'+
+   '<div class="complaint-review-form"><label>Status penanganan<select class="form-control complaint-review-status">'+options+'</select></label>'+
     '<label>Tanggapan untuk staf<textarea class="form-control complaint-review-response" maxlength="2000" rows="3" placeholder="Tulis tindak lanjut atau tanggapan HRD…">'+escapeHtml(item.response||"")+'</textarea></label>'+
-    '<button type="button" class="btn btn-primary complaint-review-save"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div>'+
+   '<div class="complaint-action-row"><button type="button" class="btn btn-primary complaint-review-save"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button>'+
+   '<button type="button" class="btn btn-danger complaint-delete"><i class="fa-solid fa-trash"></i> Hapus</button></div></div>'+
     '</article>';
   }).join("");
   container.querySelectorAll(".complaint-review-save").forEach(button=>{
    button.addEventListener("click",()=>saveReview(button.closest(".complaint-ticket")));
   });
+  container.querySelectorAll(".complaint-delete").forEach(button=>{
+   button.addEventListener("click",()=>deleteComplaint(button.closest(".complaint-ticket")));
+  });
  };
+ async function deleteComplaint(card){
+  if(!card||!currentUser||currentUser.role!=="HRD")return;
+  if(!window.confirm("Hapus pengaduan ini secara permanen? Tindakan ini tidak dapat dibatalkan."))return;
+  const id=card.dataset.complaintId;
+  const button=card.querySelector(".complaint-delete");
+  button.disabled=true;button.setAttribute("aria-busy","true");
+  try{
+   const result=await cloudPost("deleteComplaint",{complaintId:id},1);
+   if(!result||!result.ok)throw new Error(result?.error||"Pengaduan gagal dihapus.");
+   toast("Pengaduan berhasil dihapus.","success");
+   await window.loadHrdComplaints();
+  }catch(error){toast("Gagal menghapus pengaduan: "+friendlyCloudError(error),"error");}
+  finally{if(button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
+ }
  async function saveReview(card){
   if(!card||!currentUser||currentUser.role!=="HRD")return;
   const id=card.dataset.complaintId;

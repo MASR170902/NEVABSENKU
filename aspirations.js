@@ -99,13 +99,31 @@
     '<p class="complaint-ticket-message">'+messageHtml(item.message)+'</p>'+
     '<div class="complaint-review-form"><label>Status penanganan<select class="form-control aspiration-review-status">'+options+'</select></label>'+
     '<label>Tanggapan untuk staf<textarea class="form-control aspiration-review-response" maxlength="2000" rows="3" placeholder="Tulis tindak lanjut atau tanggapan HRD…">'+escapeHtml(item.response||"")+'</textarea></label>'+
-    '<button type="button" class="btn btn-primary aspiration-review-save"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div>'+
+    '<div class="complaint-action-row"><button type="button" class="btn btn-primary aspiration-review-save"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button>'+
+    '<button type="button" class="btn btn-danger aspiration-delete"><i class="fa-solid fa-trash"></i> Hapus</button></div></div>'+
     '</article>';
   }).join("");
   container.querySelectorAll(".aspiration-review-save").forEach(button=>{
    button.addEventListener("click",()=>saveReview(button.closest(".complaint-ticket")));
   });
+  container.querySelectorAll(".aspiration-delete").forEach(button=>{
+   button.addEventListener("click",()=>deleteAspiration(button.closest(".complaint-ticket")));
+  });
  };
+ async function deleteAspiration(card){
+  if(!card||!currentUser||currentUser.role!=="HRD")return;
+  if(!window.confirm("Hapus aspirasi ini secara permanen? Tindakan ini tidak dapat dibatalkan."))return;
+  const id=card.dataset.aspirationId;
+  const button=card.querySelector(".aspiration-delete");
+  button.disabled=true;button.setAttribute("aria-busy","true");
+  try{
+   const result=await cloudPost("deleteAspiration",{aspirationId:id},1);
+   if(!result||!result.ok)throw new Error(result?.error||"Aspirasi gagal dihapus.");
+   toast("Aspirasi berhasil dihapus.","success");
+   await window.loadHrdAspirations();
+  }catch(error){toast("Gagal menghapus aspirasi: "+friendlyCloudError(error),"error");}
+  finally{if(button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
+ }
  async function saveReview(card){
   if(!card||!currentUser||currentUser.role!=="HRD")return;
   const id=card.dataset.aspirationId;

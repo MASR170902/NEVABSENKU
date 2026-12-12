@@ -31,6 +31,8 @@
 .complaint-review-form label{display:grid;gap:6px;color:#394150;font-size:12px;font-weight:700}
 .complaint-review-form textarea{min-height:86px;resize:vertical}
 .complaint-review-save{justify-self:start;min-height:42px}
+.complaint-action-row{display:flex;flex-wrap:wrap;gap:8px}
+.complaint-delete{min-height:42px;background:#fff0f0;color:#b4232d;border:1px solid #f1c4c8}
 @media(max-width:640px){
  .complaints-page{gap:12px}
  .complaint-filter{align-items:stretch;flex-direction:column;gap:6px;max-width:none}
@@ -39,4 +41,6 @@
  .complaint-ticket-heading{gap:8px}
  .complaint-ticket h4{font-size:14px}
  .complaint-review-save{width:100%}
+ .complaint-action-row{flex-direction:column}
+ .complaint-action-row .btn{width:100%}
 }
