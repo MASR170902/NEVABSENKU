@@ -121,7 +121,8 @@ await assert.rejects(
   error => /HTTP 502/.test(error.message) && error.retryable === true
 );
 
-assert.match(html, /load\(DB\.attendance\)\.filter\(a => a && a\.sessionId === session\.id\)/);
+assert.match(html, /const flushed = await flushCloudQueue\(\);/);
+assert.doesNotMatch(html, /submitKoorSessionAttendance[\s\S]{0,1400}cloudPost\("saveAttendance"/);
 assert.match(html, /pushToCloud\(DB\.attendance,\[record\]\)/);
 assert.match(cloud, /function filterPushPayload\(key,data\)/);
 assert.match(cloud, /const CLOUD_API_URL = "\/api"/);

@@ -7106,12 +7106,13 @@ async function submitKoorSessionAttendance(){
     try{
         let result;
         if(typeof cloudSyncEnabled!=="undefined" && cloudSyncEnabled){
-            // Pastikan perubahan terakhir sudah sampai ke server SEBELUM sesi dikunci,
-            // kalau tidak, edit yang baru dilakukan bisa ditolak karena sesi sudah terkunci.
-            if(typeof flushCloudQueue==="function") await flushCloudQueue();
-            const sessionAttendance = load(DB.attendance).filter(a => a && a.sessionId === session.id);
-            if(sessionAttendance.length){
-                await cloudPost("saveAttendance", sessionAttendance, 1);
+            // Pastikan perubahan lokal yang masih tertunda di antrean sudah sampai ke server
+            // SEBELUM sesi dikunci, tanpa mengirim ulang record QR STAF yang sudah tersimpan.
+            if(typeof flushCloudQueue==="function"){
+                const flushed = await flushCloudQueue();
+                if(!flushed){
+                    throw new Error((typeof cloudLastError==="string" && cloudLastError) || "Perubahan absensi lokal belum selesai tersinkron ke server.");
+                }
             }
             result=await cloudPost("submitSessionAttendance",{ sessionId:session.id },1);
         }else{

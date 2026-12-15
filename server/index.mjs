@@ -732,11 +732,23 @@ async function saveAttendanceBatch(actor, data) {
     } else if (actor.role === "HRD" && isDraftKoor(session)) {
       skipped++; continue;
     }
-    const [duplicateRows] = await pool.execute(
-      "SELECT id FROM attendance WHERE session_id = ? AND user_id = ? AND id <> ? LIMIT 1",
-      [clean.sessionId, clean.userId, clean.id]
-    );
-    if (duplicateRows.length) { skipped++; continue; }
+    if (!old) {
+      const [duplicateRows] = await pool.execute(
+        "SELECT id FROM attendance WHERE session_id = ? AND user_id = ? AND id <> ? LIMIT 1",
+        [clean.sessionId, clean.userId, clean.id]
+      );
+      if (duplicateRows[0]) {
+        const existing = await getRecord("attendance", duplicateRows[0].id);
+        if (existing) {
+          clean.id = existing.id;
+          clean.photo = clean.photo || existing.photo || null;
+          clean.lat = clean.lat ?? existing.lat ?? null;
+          clean.lng = clean.lng ?? existing.lng ?? null;
+        } else {
+          skipped++; continue;
+        }
+      }
+    }
     try {
       await upsertRecord("attendance", clean);
     } catch (error) {
