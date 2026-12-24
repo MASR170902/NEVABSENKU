@@ -9,7 +9,8 @@
  #app[data-role="STAF"] .staff-mobile-hero.has-video .staff-mobile-hero-video{opacity:1}
  #app[data-role="STAF"] .staff-mobile-hero.has-video::after{content:"";position:absolute;z-index:1;inset:0;background:linear-gradient(120deg,rgba(229,9,20,.72),rgba(184,7,16,.42));pointer-events:none}
  #app[data-role="STAF"] .staff-mobile-hero.has-video .staff-network-animation{opacity:0}
- #app[data-role="STAF"] .staff-network-animation{position:absolute;z-index:2;inset:0;pointer-events:none;opacity:.23;transform:translateZ(0)}
+ #app[data-role="STAF"] .staff-network-animation{position:absolute;z-index:2;inset:0;pointer-events:none;opacity:0;transform:translateZ(0);transition:opacity .35s ease}
+ #app[data-role="STAF"] .staff-mobile-hero.video-fallback .staff-network-animation{opacity:.23}
  #app[data-role="STAF"] .staff-network-edge{position:absolute;display:block;height:3px;border-radius:999px;background:rgba(255,255,255,.72);transform-origin:0 50%;animation:staff-network-pulse 4.8s ease-in-out infinite}
  #app[data-role="STAF"] .staff-network-edge-a{width:112px;left:28%;top:43%;transform:rotate(42deg)}
  #app[data-role="STAF"] .staff-network-edge-b{width:116px;left:39%;top:67%;transform:rotate(-90deg);animation-delay:.65s}

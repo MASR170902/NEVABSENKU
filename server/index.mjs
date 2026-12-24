@@ -2013,7 +2013,7 @@ app.post("/api", async (request, response) => {
 });
 
 const publicFiles = new Set(fs.readdirSync(ROOT, { withFileTypes: true })
-  .filter(entry => entry.isFile() && /\.(?:html|css|js|svg|png|webp)$/i.test(entry.name))
+  .filter(entry => entry.isFile() && /\.(?:html|css|js|svg|png|webp|mp4)$/i.test(entry.name))
   .map(entry => entry.name));
 
 const indexHtmlTemplate = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");

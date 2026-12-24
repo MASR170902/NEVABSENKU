@@ -6,11 +6,11 @@
   const hero=document.querySelector(".staff-mobile-hero");
   const video=hero?.querySelector(".staff-mobile-hero-video");
   if(!hero||!video)return;
-  if(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)return;
+  if(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){hero.classList.add("video-fallback");return;}
   const source=String(video.dataset.videoSrc||"").trim();
-  if(!source)return;
-  const disable=()=>{hero.classList.remove("has-video");video.removeAttribute("src");video.load();};
-  video.addEventListener("canplay",()=>hero.classList.add("has-video"),{once:true});
+  if(!source){hero.classList.add("video-fallback");return;}
+  const disable=()=>{hero.classList.remove("has-video");hero.classList.add("video-fallback");video.removeAttribute("src");video.load();};
+  video.addEventListener("canplay",()=>{hero.classList.add("has-video");hero.classList.remove("video-fallback")},{once:true});
   video.addEventListener("error",disable,{once:true});
   video.src=source;
   const playPromise=video.play();
