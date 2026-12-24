@@ -21,6 +21,8 @@ const DOCUMENT_CATEGORIES = ["AD/ART", "Peraturan Organisasi", "SOP", "Tata Tert
 const ASPIRATION_CATEGORIES = ["Lingkungan Kerja", "Program/Kegiatan", "Fasilitas", "Kesejahteraan", "Lainnya"];
 const ACHIEVEMENT_CATEGORIES = ["Akademik", "Organisasi", "Kepanitiaan", "Kompetisi", "Sertifikasi", "Proyek/Karya", "Lainnya"];
 const ACHIEVEMENT_LEVELS = ["Internal NEV", "Kampus", "Regional", "Nasional", "Internasional"];
+const EVALUATION_QUESTION_TYPES = ["scale", "choice", "text"];
+const EVALUATION_FORM_STATUSES = ["active", "closed"];
 
 const ENTITY_TABLES = Object.freeze({
   sessions: "sessions",
@@ -31,6 +33,8 @@ const ENTITY_TABLES = Object.freeze({
   aspirations: "aspirations",
   achievements: "achievements",
   evaluations: "staff_evaluations",
+  evaluationForms: "evaluation_forms",
+  evaluationResponses: "evaluation_responses",
   corrections: "attendance_corrections",
   documents: "documents"
 });
@@ -45,6 +49,8 @@ const BACKUP_SNAPSHOT_QUERIES = Object.freeze([
   ["Aspirations", "SELECT id, request_id, staff_id, status, payload, updated_at FROM aspirations ORDER BY id"],
   ["Achievements", "SELECT id, request_id, staff_id, status, payload, updated_at FROM achievements ORDER BY id"],
   ["Evaluations", "SELECT id, staff_id, evaluator_id, period, payload, updated_at FROM staff_evaluations ORDER BY id"],
+  ["Evaluation Forms", "SELECT id, creator_id, target_division, status, payload, updated_at FROM evaluation_forms ORDER BY id"],
+  ["Evaluation Responses", "SELECT id, request_id, form_id, staff_id, payload, submitted_at FROM evaluation_responses ORDER BY id"],
   ["Corrections", "SELECT id, staff_id, status, payload, updated_at FROM attendance_corrections ORDER BY id"],
   ["Documents", "SELECT id, status, payload, updated_at FROM documents ORDER BY id"],
   ["Profile Photos", "SELECT user_id, media_id, updated_at FROM profile_photos ORDER BY user_id"],
@@ -253,6 +259,14 @@ function entityColumns(entity, record) {
     columns.staff_id = record.staffId || null;
     columns.evaluator_id = record.evaluatorId || null;
     columns.period = String(record.period || "").slice(0, 32) || null;
+  } else if (entity === "evaluationForms") {
+    columns.creator_id = record.creatorId || null;
+    columns.target_division = String(record.targetDivision || "ALL").slice(0, 40) || null;
+    columns.status = record.status === "closed" ? "closed" : "active";
+  } else if (entity === "evaluationResponses") {
+    columns.request_id = String(record.requestId || "").slice(0, 64) || null;
+    columns.form_id = record.formId || null;
+    columns.staff_id = record.staffId || null;
   } else if (entity === "corrections") {
     columns.staff_id = record.staffId || record.userId || null;
     columns.status = record.status || null;
@@ -1287,6 +1301,227 @@ async function deleteStaffFeedback(actor, data, entity, label, action) {
   return { ok: true };
 }
 
+function validateEvaluationFormInput(data) {
+  const title = String(data?.title || "").trim();
+  const description = String(data?.description || "").trim().slice(0, 1000);
+  const rawDivision = String(data?.targetDivision || "ALL").trim();
+  const targetDivision = !rawDivision || rawDivision.toUpperCase() === "ALL" ? "ALL" : rawDivision;
+  if (title.length < 3 || title.length > 160) {
+    throw apiError("Judul evaluasi wajib diisi (3–160 karakter).");
+  }
+  if (targetDivision !== "ALL" && !/^[A-Za-z0-9 _.-]{1,40}$/.test(targetDivision)) {
+    throw apiError("Target divisi evaluasi tidak valid.");
+  }
+  if (!Array.isArray(data?.questions) || !data.questions.length || data.questions.length > 25) {
+    throw apiError("Evaluasi harus memiliki 1 sampai 25 pertanyaan.");
+  }
+  const seenIds = new Set();
+  const questions = data.questions.map((raw, index) => {
+    if (!raw || typeof raw !== "object") throw apiError(`Format pertanyaan #${index + 1} tidak valid.`);
+    const label = String(raw.label || "").trim();
+    const type = String(raw.type || "").trim();
+    if (label.length < 3 || label.length > 300) {
+      throw apiError(`Teks pertanyaan #${index + 1} harus 3–300 karakter.`);
+    }
+    if (!EVALUATION_QUESTION_TYPES.includes(type)) {
+      throw apiError(`Tipe pertanyaan #${index + 1} tidak valid.`);
+    }
+    let options = [];
+    if (type === "choice") {
+      const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+      options = [...new Set(rawOptions.map(item => String(item || "").trim()).filter(Boolean))];
+      if (options.length < 2 || options.length > 8 || options.some(opt => opt.length > 100)) {
+        throw apiError(`Pertanyaan pilihan ganda #${index + 1} wajib memiliki 2–8 opsi (maks 100 karakter per opsi).`);
+      }
+    }
+    let id = String(raw.id || "").trim();
+    if (!isValidId(id) || seenIds.has(id)) id = `Q-${index + 1}-${crypto.randomBytes(4).toString("hex")}`;
+    seenIds.add(id);
+    return { id, label, type, required: raw.required !== false, options };
+  });
+  return { title, description, targetDivision, questions };
+}
+
+function validateEvaluationAnswers(form, rawAnswers) {
+  const answerMap = new Map();
+  if (Array.isArray(rawAnswers)) {
+    for (const item of rawAnswers) {
+      if (item && typeof item === "object" && item.questionId) {
+        answerMap.set(String(item.questionId), item.value);
+      }
+    }
+  } else if (rawAnswers && typeof rawAnswers === "object") {
+    for (const [k, v] of Object.entries(rawAnswers)) answerMap.set(k, v);
+  } else {
+    throw apiError("Format jawaban kuesioner tidak valid.");
+  }
+
+  return (form.questions || []).map(question => {
+    const rawValue = answerMap.get(question.id);
+    const empty = rawValue === undefined || rawValue === null || String(rawValue).trim() === "";
+    if (empty) {
+      if (question.required !== false) throw apiError(`Pertanyaan wajib belum diisi: ${question.label}`);
+      return { questionId: question.id, label: question.label, type: question.type, value: question.type === "scale" ? null : "" };
+    }
+    if (question.type === "scale") {
+      const score = Number(rawValue);
+      if (!Number.isInteger(score) || score < 1 || score > 5) {
+        throw apiError(`Nilai skala untuk "${question.label}" harus 1 sampai 5.`);
+      }
+      return { questionId: question.id, label: question.label, type: question.type, value: score };
+    }
+    if (question.type === "choice") {
+      const choice = String(rawValue).trim();
+      if (!Array.isArray(question.options) || !question.options.includes(choice)) {
+        throw apiError(`Pilihan tidak valid untuk "${question.label}".`);
+      }
+      return { questionId: question.id, label: question.label, type: question.type, value: choice };
+    }
+    const text = String(rawValue).trim();
+    if (text.length > 2000) throw apiError(`Jawaban "${question.label}" maksimal 2.000 karakter.`);
+    return { questionId: question.id, label: question.label, type: question.type, value: text };
+  });
+}
+
+async function getEvaluationForms(actor) {
+  if (!["HRD", "STAF"].includes(actor.role)) throw apiError("Akses evaluasi ditolak.", 403);
+  const [forms, responses] = await Promise.all([
+    getRows("evaluationForms"),
+    getRows("evaluationResponses")
+  ]);
+  const sortedForms = forms.slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  if (actor.role === "HRD") {
+    const staff = (await getUsers()).filter(u => u.role === "STAF").map(safeUser);
+    const enriched = sortedForms.map(form => {
+      const formResponses = responses
+        .filter(item => item.formId === form.id)
+        .sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || "")));
+      const targetStaff = staff.filter(u => !form.targetDivision || form.targetDivision === "ALL" || u.division === form.targetDivision);
+      return { ...form, responses: formResponses, responseCount: formResponses.length, targetCount: targetStaff.length };
+    });
+    return { ok: true, forms: enriched, staff };
+  }
+  const myByForm = new Map(responses.filter(item => item.staffId === actor.id).map(item => [item.formId, item]));
+  const visible = sortedForms
+    .filter(form => (!form.targetDivision || form.targetDivision === "ALL" || form.targetDivision === actor.division) &&
+      (form.status === "active" || myByForm.has(form.id)))
+    .map(form => ({ ...form, myResponse: myByForm.get(form.id) || null }));
+  return { ok: true, forms: visible };
+}
+
+async function createEvaluationForm(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat membuat evaluasi.", 403);
+  const validated = validateEvaluationFormInput(data);
+  const now = new Date().toISOString();
+  const record = {
+    id: makeId("EVF"),
+    creatorId: actor.id,
+    creatorName: actor.name,
+    targetDivision: validated.targetDivision,
+    status: "active",
+    title: validated.title,
+    description: validated.description,
+    questions: validated.questions,
+    createdAt: now,
+    updatedAt: now
+  };
+  await insertRecord("evaluationForms", record);
+  await audit(actor, "evaluation_form.create", "evaluation_form", record.id, `Evaluasi dibuat: ${record.title}.`);
+  return { ok: true, form: record };
+}
+
+async function updateEvaluationFormStatus(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat mengubah status evaluasi.", 403);
+  const id = String(data?.formId || "");
+  const form = await getRecord("evaluationForms", id);
+  if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  const status = String(data?.status || "");
+  if (!EVALUATION_FORM_STATUSES.includes(status)) throw apiError("Status evaluasi tidak valid.");
+  form.status = status;
+  form.updatedAt = new Date().toISOString();
+  await upsertRecord("evaluationForms", form);
+  await audit(actor, "evaluation_form.status", "evaluation_form", id, `Status evaluasi diubah menjadi ${status}.`);
+  return { ok: true, form };
+}
+
+async function deleteEvaluationForm(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat menghapus evaluasi.", 403);
+  const id = String(data?.formId || "");
+  const form = await getRecord("evaluationForms", id);
+  if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute("DELETE FROM evaluation_responses WHERE form_id = ?", [id]);
+    await connection.execute("DELETE FROM evaluation_forms WHERE id = ?", [id]);
+    await audit(actor, "evaluation_form.delete", "evaluation_form", id, `Evaluasi dihapus: ${form.title}.`, connection);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  return { ok: true };
+}
+
+async function submitEvaluationResponse(actor, data) {
+  if (actor.role !== "STAF") throw apiError("Hanya STAF yang dapat mengisi kuesioner evaluasi.", 403);
+  const requestId = String(data?.requestId || makeId("REQ"));
+  if (!isValidId(requestId)) throw apiError("ID permintaan evaluasi tidak valid.");
+  const formId = String(data?.formId || "");
+  const form = await getRecord("evaluationForms", formId);
+  if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  if (form.status !== "active") throw apiError("Evaluasi sudah ditutup oleh HRD.", 400);
+  if (form.targetDivision && form.targetDivision !== "ALL" && form.targetDivision !== actor.division) {
+    throw apiError("Evaluasi ini tidak ditujukan untuk divisi Anda.", 403);
+  }
+  const answers = validateEvaluationAnswers(form, data?.answers);
+
+  const [existingReq] = await pool.execute("SELECT payload, staff_id FROM evaluation_responses WHERE request_id = ?", [requestId]);
+  if (existingReq[0]) {
+    if (existingReq[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
+    return { ok: true, response: parseJson(existingReq[0].payload), duplicate: true };
+  }
+  const [existingStaff] = await pool.execute("SELECT id FROM evaluation_responses WHERE form_id = ? AND staff_id = ?", [form.id, actor.id]);
+  if (existingStaff[0]) throw apiError("Anda sudah mengisi evaluasi ini.", 409);
+
+  const record = {
+    id: makeId("EVR"),
+    requestId,
+    formId: form.id,
+    staffId: actor.id,
+    staffName: actor.name,
+    staffUsername: actor.username,
+    division: actor.division,
+    answers,
+    submittedAt: new Date().toISOString()
+  };
+  try {
+    await insertRecord("evaluationResponses", record);
+  } catch (error) {
+    if (error.code !== "ER_DUP_ENTRY") throw error;
+    const [dups] = await pool.execute("SELECT payload, staff_id FROM evaluation_responses WHERE request_id = ?", [requestId]);
+    if (dups[0]) {
+      if (dups[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
+      return { ok: true, response: parseJson(dups[0].payload), duplicate: true };
+    }
+    throw apiError("Anda sudah mengisi evaluasi ini.", 409);
+  }
+  await audit(actor, "evaluation_response.submit", "evaluation_response", record.id, `STAF mengisi evaluasi: ${form.title}.`);
+  return { ok: true, response: record };
+}
+
+async function deleteEvaluationResponse(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat menghapus jawaban evaluasi.", 403);
+  const id = String(data?.responseId || "");
+  const record = await getRecord("evaluationResponses", id);
+  if (!record) throw apiError("Jawaban evaluasi tidak ditemukan.", 404);
+  await deleteRecord("evaluationResponses", id);
+  await audit(actor, "evaluation_response.delete", "evaluation_response", id, `Jawaban evaluasi oleh ${record.staffName || record.staffId} dihapus.`);
+  return { ok: true };
+}
+
 async function handleAction(body) {
   const action = String(body.action || "");
   const data = body.data && typeof body.data === "object" ? body.data : {};
@@ -1687,6 +1922,12 @@ async function handleAction(body) {
   }
   if (action === "reviewAchievement") return reviewAchievement(actor, data);
   if (action === "deleteAchievement") return deleteStaffFeedback(actor, data, "achievements", "Pencapaian", "achievement.delete");
+  if (action === "getEvaluationForms") return getEvaluationForms(actor);
+  if (action === "createEvaluationForm") return createEvaluationForm(actor, data);
+  if (action === "updateEvaluationFormStatus") return updateEvaluationFormStatus(actor, data);
+  if (action === "deleteEvaluationForm") return deleteEvaluationForm(actor, data);
+  if (action === "submitEvaluationResponse") return submitEvaluationResponse(actor, data);
+  if (action === "deleteEvaluationResponse") return deleteEvaluationResponse(actor, data);
   if (action === "getEvaluations") {
     throw apiError("Fitur Penilaian Staf sudah dinonaktifkan.", 404);
     /* Riwayat tabel evaluations dipertahankan untuk keamanan data lama, tetapi
@@ -2216,9 +2457,36 @@ async function ensureAchievementsTable() {
   ) ENGINE=InnoDB`);
 }
 
+async function ensureEvaluationTables() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS evaluation_forms (
+    id VARCHAR(64) PRIMARY KEY,
+    creator_id VARCHAR(64) NULL,
+    target_division VARCHAR(40) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    payload JSON NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+      ON UPDATE CURRENT_TIMESTAMP(3),
+    INDEX idx_eval_forms_status (status),
+    INDEX idx_eval_forms_division (target_division)
+  ) ENGINE=InnoDB`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS evaluation_responses (
+    id VARCHAR(64) PRIMARY KEY,
+    request_id VARCHAR(64) NULL UNIQUE,
+    form_id VARCHAR(64) NOT NULL,
+    staff_id VARCHAR(64) NOT NULL,
+    payload JSON NOT NULL,
+    submitted_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    INDEX idx_eval_resp_form (form_id),
+    INDEX idx_eval_resp_staff (staff_id),
+    UNIQUE KEY uq_eval_resp_form_staff (form_id, staff_id),
+    CONSTRAINT fk_eval_resp_form FOREIGN KEY (form_id) REFERENCES evaluation_forms(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+}
+
 async function start() {
   await pool.query("SELECT 1");
   await ensureAchievementsTable();
+  await ensureEvaluationTables();
   await ensureInitialAdmin();
   app.listen(PORT, "0.0.0.0", () => console.info(`NEV Absenku berjalan pada port ${PORT}`));
 }

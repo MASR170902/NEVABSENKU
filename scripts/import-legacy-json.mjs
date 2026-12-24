@@ -32,6 +32,8 @@ const entities = {
   Aspirations: "aspirations",
   Achievements: "achievements",
   StaffEvaluations: "staff_evaluations",
+  EvaluationForms: "evaluation_forms",
+  EvaluationResponses: "evaluation_responses",
   AttendanceCorrections: "attendance_corrections",
   Documents: "documents"
 };
@@ -108,6 +110,16 @@ function tableColumns(table, record) {
   if (table === "staff_evaluations") Object.assign(result, {
     staff_id: record.staffId || null, evaluator_id: record.evaluatorId || null,
     period: String(record.period || "").slice(0, 32) || null
+  });
+  if (table === "evaluation_forms") Object.assign(result, {
+    creator_id: record.creatorId || null,
+    target_division: String(record.targetDivision || "ALL").slice(0, 40) || null,
+    status: record.status === "closed" ? "closed" : "active"
+  });
+  if (table === "evaluation_responses") Object.assign(result, {
+    request_id: String(record.requestId || "").slice(0, 64) || null,
+    form_id: record.formId || null,
+    staff_id: record.staffId || null
   });
   if (table === "attendance_corrections") Object.assign(result, {
     staff_id: record.staffId || record.userId || null, status: record.status || null

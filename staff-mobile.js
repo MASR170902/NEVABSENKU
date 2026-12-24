@@ -159,6 +159,7 @@
    STAF:[
     {page:"staf-aspirasi",label:"Aspirasi Saya",desc:"Sampaikan ide dan masukan ke HRD",icon:"fa-lightbulb",tone:"blue"},
     {page:"staf-complaints",label:"Pengaduan Saya",desc:"Kirim pengaduan pribadi ke HRD",icon:"fa-comment-dots",tone:"slate"},
+    {page:"staf-evaluations",label:"Evaluasi",desc:"Isi kuesioner evaluasi dari HRD",icon:"fa-clipboard-list",tone:"green"},
     {page:"documents",label:"Pusat Dokumen",desc:"AD/ART, SOP, dan peraturan resmi",icon:"fa-folder-open",tone:"purple"},
     {page:"settings",label:"Pengaturan",desc:"Informasi sistem & keamanan akun",icon:"fa-gear",tone:"orange"}
    ],
@@ -169,6 +170,7 @@
     {page:"hrd-complaints",label:"Pengaduan",desc:"Tinjau pengaduan staf",icon:"fa-comment-dots",tone:"slate"},
     {page:"hrd-aspirasi",label:"Aspirasi",desc:"Tinjau aspirasi staf",icon:"fa-lightbulb",tone:"purple"},
     {page:"hrd-achievements",label:"Achievements",desc:"Verifikasi pencapaian",icon:"fa-trophy",tone:"green"},
+    {page:"hrd-evaluations",label:"Evaluasi Staf",desc:"Buat kuesioner & lihat jawaban staf",icon:"fa-clipboard-list",tone:"blue"},
     {page:"users",label:"Akun",desc:"Kelola akun pengguna",icon:"fa-users-gear",tone:"blue"},
     {page:"settings",label:"Pengaturan",desc:"Pengaturan sistem",icon:"fa-gear",tone:"slate"}
    ],
