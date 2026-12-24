@@ -2,6 +2,21 @@
 (function(){
  "use strict";
  const $=id=>document.getElementById(id);
+ const setupStaffHeroVideo=()=>{
+  const hero=document.querySelector(".staff-mobile-hero");
+  const video=hero?.querySelector(".staff-mobile-hero-video");
+  if(!hero||!video)return;
+  if(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)return;
+  const source=String(video.dataset.videoSrc||"").trim();
+  if(!source)return;
+  const disable=()=>{hero.classList.remove("has-video");video.removeAttribute("src");video.load();};
+  video.addEventListener("canplay",()=>hero.classList.add("has-video"),{once:true});
+  video.addEventListener("error",disable,{once:true});
+  video.src=source;
+  const playPromise=video.play();
+  if(playPromise?.catch)playPromise.catch(()=>{});
+ };
+ setupStaffHeroVideo();
  const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const dateWIB=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const prettyDate=()=>new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());
@@ -129,28 +144,31 @@
   finally{if(button){button.disabled=false;button.removeAttribute("aria-busy");}}
  };
 
- let moreDialog=null;
+  let moreDialog=null;
+  let moreEscapeHandler=null;
  function closeMoreDialog(){
   if(!moreDialog)return;
   moreDialog.remove();moreDialog=null;
   document.body.classList.remove("staff-more-open");
+   if(moreEscapeHandler){document.removeEventListener("keydown",moreEscapeHandler);moreEscapeHandler=null;}
  }
  window.staffOpenMore=function(){
   if(!currentUser||currentUser.role!=="STAF")return;
   if(moreDialog){closeMoreDialog();return;}
   const items=[
-   {page:"staf-calendar",label:"Kalender",desc:"Lihat jadwal kegiatan",icon:"fa-calendar-days"},
-   {page:"staf-history",label:"Riwayat Absensi",desc:"Periksa catatan kehadiran",icon:"fa-clock-rotate-left"},
-   {page:"settings",label:"Pengaturan",desc:"Atur akun dan aplikasi",icon:"fa-user-gear"}
+   {page:"staf-aspirasi",label:"Aspirasi",desc:"Sampaikan ide dan masukan",icon:"fa-lightbulb",tone:"blue"},
+   {page:"staf-complaints",label:"Pengaduan",desc:"Kirim pengaduan pribadi",icon:"fa-comment-dots",tone:"slate"},
+   {page:"staff-evaluation",label:"Evaluasi",desc:"Lihat hasil evaluasi staf",icon:"fa-chart-line",tone:"purple"},
+   {page:"documents",label:"Dokumen",desc:"Buka pusat dokumen",icon:"fa-folder-open",tone:"orange"}
   ];
   moreDialog=document.createElement("div");
   moreDialog.className="staff-more-overlay";
-  moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Lainnya</h2><p>Menu tambahan akun STAF</p></div><button type="button" class="staff-more-close" aria-label="Tutup menu"><i class="fa-solid fa-xmark"></i></button></header><div class="staff-more-grid"></div></section>';
+   moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Lainnya</h2><p>Menu tambahan akun STAF</p></div><button type="button" class="staff-more-close" aria-label="Kembali ke Home"><i class="fa-solid fa-arrow-left"></i><span>Kembali</span></button></header><div class="staff-more-grid"></div></section>';
   const grid=moreDialog.querySelector(".staff-more-grid");
   items.forEach(item=>{
    const button=document.createElement("button");
    button.type="button";button.className="staff-more-item";button.dataset.page=item.page;
-   button.innerHTML='<span class="staff-more-icon"><i class="fa-solid '+item.icon+'"></i></span><span><strong>'+item.label+'</strong><small>'+item.desc+'</small></span><i class="fa-solid fa-chevron-right staff-more-arrow"></i>';
+    button.innerHTML='<span class="staff-more-icon feature-'+item.tone+'"><i class="fa-solid '+item.icon+'"></i></span><span><strong>'+item.label+'</strong><small>'+item.desc+'</small></span><i class="fa-solid fa-chevron-right staff-more-arrow"></i>';
    grid.appendChild(button);
   });
   document.body.appendChild(moreDialog);document.body.classList.add("staff-more-open");
@@ -159,9 +177,8 @@
    const button=event.target.closest("[data-page]");
    if(button){const page=button.dataset.page;closeMoreDialog();if(typeof showPage==="function")showPage(page);}
   });
-  document.addEventListener("keydown",function onEscape(event){
-   if(event.key==="Escape"){closeMoreDialog();document.removeEventListener("keydown",onEscape);}
-  });
+   moreEscapeHandler=event=>{if(event.key==="Escape")closeMoreDialog()};
+   document.addEventListener("keydown",moreEscapeHandler);
   moreDialog.querySelector(".staff-more-close").focus();
  };
 })();

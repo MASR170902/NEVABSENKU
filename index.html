@@ -1419,6 +1419,7 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
   <link rel="stylesheet" href="mobile-navigation.css?v=7">
 <link rel="stylesheet" href="prototype-ui.css?v=2">
 <link rel="stylesheet" href="staff-mobile.css?v=12">
+<link rel="stylesheet" href="staff-evaluation.css?v=1">
   <link rel="stylesheet" href="complaints.css?v=1">
   <link rel="stylesheet" href="documents.css?v=1">
 <style id="nev-login-refresh">
@@ -1768,6 +1769,8 @@ APP
             <section id="page-staf-dashboard" class="page">
   <div class="staff-mobile-home" aria-label="Beranda staf">
     <section class="staff-mobile-hero">
+      <!-- Isi data-video-src dengan file video network Anda. CSS network tetap menjadi fallback. -->
+      <video class="staff-mobile-hero-video" data-video-src="./dashboard-network.mp4" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>
       <div class="staff-network-animation" aria-hidden="true">
         <span class="staff-network-edge staff-network-edge-a"></span>
         <span class="staff-network-edge staff-network-edge-b"></span>
@@ -1799,10 +1802,10 @@ APP
       <div class="staff-mobile-feature-grid">
         <button type="button" class="staff-mobile-feature" onclick="showPage('staf-scan')"><span class="feature-icon feature-red"><i class="fa-solid fa-qrcode"></i></span><b>Presensi</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('documents')"><span class="feature-icon feature-purple"><i class="fa-solid fa-book-open"></i></span><b>AD/ART</b></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-permit')"><span class="feature-icon feature-red"><i class="fa-solid fa-briefcase-medical"></i></span><b>Izin / Sakit</b></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-permit')"><span class="feature-icon feature-red"><i class="fa-solid fa-briefcase-medical"></i></span><b>Perizinan</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('my-warning')"><span class="feature-icon feature-orange"><i class="fa-solid fa-triangle-exclamation"></i></span><b>Surat Peringatan</b></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-aspirasi')"><span class="feature-icon feature-blue"><i class="fa-regular fa-comment-dots"></i></span><b>Aspirasi</b></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-complaints')"><span class="feature-icon feature-slate"><i class="fa-solid fa-comment-dots"></i></span><b>Pengaduan</b></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-history')"><span class="feature-icon feature-green"><i class="fa-solid fa-trophy"></i></span><b>NEV Achievements</b><small>Riwayat pencapaian</small></button>
+        <button type="button" class="staff-mobile-feature" onclick="staffOpenMore()"><span class="feature-icon feature-slate"><i class="fa-solid fa-grip"></i></span><b>Lainnya</b><small>Fitur tambahan</small></button>
         
       </div>
     </section>
@@ -5031,7 +5034,7 @@ function showPage(page){
     if(!currentUser) return;
 
     const allowed = {
-        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "documents", "staf-profile", "settings"],
+        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "staff-evaluation", "documents", "staf-profile", "settings"],
         "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "users", "documents", "settings"],
         "KOOR KP":["koor-dashboard", "koor-qr", "koor-attendance", "staff-recap", "koor-permit", "users", "my-warning", "settings"]
     };
@@ -5058,6 +5061,7 @@ function showPage(page){
         "staf-scan":"Scan QR Absensi",
         "staf-calendar":"Kalender",
         "staf-history":"Riwayat Absensi",
+        "staff-evaluation":"Evaluasi",
         "staf-permit":"Izin/Sakit",
         "staf-complaints":"Pengaduan Saya",
         "hrd-complaints":"Pengaduan Staf",
@@ -5088,6 +5092,7 @@ function showPage(page){
 
     if(page==="staf-dashboard") renderStafDashboard();
     if(page==="staf-history") renderStafHistory();
+    if(page==="staff-evaluation" && typeof renderStaffEvaluations==="function") renderStaffEvaluations();
     if(page==="staf-calendar") renderCalendar();
     if(page==="staf-permit"){ populatePermitSessionOptions(); renderPermitHistory(); }
     if(page==="hrd-dashboard") renderHRDDashboard();
@@ -6008,6 +6013,7 @@ function printQR(type,button){return withQRButtonLoading(button,"Menyiapkan ceta
     const image=canvas.toDataURL("image/png");
     const printWindow=window.open("","_blank","width=700,height=800");
     if(!printWindow){toast("Popup diblokir. Izinkan popup untuk mencetak QR.","error");return;}
+    const printDocumentEnd="</bo"+"dy></ht"+"ml>";
     printWindow.document.write(`
         <!DOCTYPE html>
         <html><head><title>QR NEV Absenku</title>
@@ -6023,7 +6029,7 @@ function printQR(type,button){return withQRButtonLoading(button,"Menyiapkan ceta
             <p>${escapeHTML(session.date)} • ${escapeHTML(session.start)} - ${escapeHTML(session.end)}</p>
             <img src="${image}">
             <p>Scan QR menggunakan aplikasi NEV Absenku.</p>
-          </body></html>
+          ${printDocumentEnd}
     `);
     printWindow.document.close();
     printWindow.focus();
@@ -8836,6 +8842,9 @@ function consumePendingAttendance(){
 <!-- Adapter dashboard/profil STAF harus tersedia sebelum cloud-sync.js
      memulihkan sesi tersimpan dan langsung merender dashboard. -->
 <script src="staff-mobile.js?v=8"></script>
+
+<!-- Modul Evaluasi Staf yang sudah tersedia; hanya dihubungkan ke rute STAF. -->
+<script src="staff-evaluation.js?v=1"></script>
 
 <!-- File tambahan: sinkronisasi terpusat ke backend MariaDB -->
 <script src="cloud-sync.js?v=3"></script>
