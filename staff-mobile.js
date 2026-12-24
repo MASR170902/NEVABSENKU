@@ -163,7 +163,7 @@
   ];
   moreDialog=document.createElement("div");
   moreDialog.className="staff-more-overlay";
-   moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Lainnya</h2><p>Menu tambahan akun STAF</p></div><button type="button" class="staff-more-close" aria-label="Kembali ke Home"><i class="fa-solid fa-arrow-left"></i><span>Kembali</span></button></header><div class="staff-more-grid"></div></section>';
+  moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Apps</h2><p>Fitur tambahan akun STAF</p></div><button type="button" class="staff-more-close" aria-label="Tutup menu Apps"><i class="fa-solid fa-xmark"></i></button></header><div class="staff-more-grid"></div></section>';
   const grid=moreDialog.querySelector(".staff-more-grid");
   items.forEach(item=>{
    const button=document.createElement("button");
@@ -171,7 +171,8 @@
     button.innerHTML='<span class="staff-more-icon feature-'+item.tone+'"><i class="fa-solid '+item.icon+'"></i></span><span><strong>'+item.label+'</strong><small>'+item.desc+'</small></span><i class="fa-solid fa-chevron-right staff-more-arrow"></i>';
    grid.appendChild(button);
   });
-  document.body.appendChild(moreDialog);document.body.classList.add("staff-more-open");
+  const app=document.getElementById("app");
+  (app||document.body).appendChild(moreDialog);document.body.classList.add("staff-more-open");
   moreDialog.addEventListener("click",event=>{
    if(event.target===moreDialog||event.target.closest(".staff-more-close")){closeMoreDialog();return;}
    const button=event.target.closest("[data-page]");
