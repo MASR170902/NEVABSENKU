@@ -12,7 +12,7 @@ import mysql from "mysql2/promise";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT || 3000);
-const MAX_BODY_BYTES = 7 * 1024 * 1024;
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH = 5000;
 const TOKEN_TTL_MS = 6 * 60 * 60 * 1000;
 const MIN_PASSWORD_LENGTH = 8;
@@ -343,11 +343,29 @@ async function getUsers(connection = pool) {
   return rows;
 }
 
+function hasValidImageSignature(mimeType, content) {
+  if (mimeType === "image/jpeg") {
+    return content.length >= 3 && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff;
+  }
+  if (mimeType === "image/png") {
+    return content.length >= 8 &&
+      content[0] === 0x89 && content[1] === 0x50 && content[2] === 0x4e && content[3] === 0x47 &&
+      content[4] === 0x0d && content[5] === 0x0a && content[6] === 0x1a && content[7] === 0x0a;
+  }
+  if (mimeType === "image/webp") {
+    return content.length >= 12 &&
+      content.subarray(0, 4).toString("ascii") === "RIFF" &&
+      content.subarray(8, 12).toString("ascii") === "WEBP";
+  }
+  return false;
+}
+
 function parseImageDataUrl(dataUrl) {
   const match = String(dataUrl || "").match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
   if (!match || match[2].length % 4 !== 0) throw apiError("Format foto tidak valid.");
   const content = Buffer.from(match[2], "base64");
   if (!content.length || content.length > 3 * 1024 * 1024) throw apiError("Foto kosong atau melebihi 3 MiB.");
+  if (!hasValidImageSignature(match[1], content)) throw apiError("Format foto tidak valid.");
   return { mimeType: match[1], content };
 }
 
@@ -373,7 +391,7 @@ async function deleteMediaIfUnreferenced(mediaId, connection = pool) {
        OR EXISTS(SELECT 1 FROM achievements WHERE JSON_SEARCH(payload, 'one', ?) IS NOT NULL)
        OR EXISTS(SELECT 1 FROM warnings WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.mediaUrl')) = ?)
      ) AS in_use`,
-    [mediaUrl, mediaUrl, mediaId, mediaId, mediaId, mediaUrl]
+    [mediaUrl, mediaUrl, mediaId, mediaId, mediaUrl, mediaUrl]
   );
   if (Number(rows[0]?.in_use) > 0) return false;
   await connection.execute("DELETE FROM media WHERE id = ?", [mediaId]);
@@ -1250,11 +1268,22 @@ async function deleteStaffFeedback(actor, data, entity, label, action) {
   const id = String(data?.[idKey] || "");
   const record = await getRecord(entity, id);
   if (!record) throw apiError(`${label} tidak ditemukan.`, 404);
-  if (entity === "achievements" && Array.isArray(record.photos)) {
-    for (const photo of record.photos) await deleteMediaIfUnreferenced(mediaIdFromUrl(photo));
+  const entityType = entity === "complaints" ? "complaint" : entity === "aspirations" ? "aspiration" : "achievement";
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    await deleteRecord(entity, id, connection);
+    if (entity === "achievements" && Array.isArray(record.photos)) {
+      for (const photo of record.photos) await deleteMediaIfUnreferenced(mediaIdFromUrl(photo), connection);
+    }
+    await audit(actor, action, entityType, id, `${label} dihapus.`, connection);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-  await deleteRecord(entity, id);
-  await audit(actor, action, entity === "complaints" ? "complaint" : "aspiration", id, `${label} dihapus.`);
   return { ok: true };
 }
 
@@ -1431,7 +1460,7 @@ async function handleAction(body) {
     for (const entity of ["sessions", "attendance", "permits"]) {
       await pool.query(`DELETE FROM ${entityTable(entity)}`);
     }
-    for (const mediaId of photoIds) await pool.execute("DELETE FROM media WHERE id = ?", [mediaId]);
+    for (const mediaId of photoIds) await deleteMediaIfUnreferenced(mediaId);
     await audit(actor, "data.purge", "attendance", "", "Data sesi, absensi, izin, dan media terkait dihapus.");
     return { ok: true };
   }
@@ -1606,6 +1635,9 @@ async function handleAction(body) {
     const description = String(data.description || "").trim();
     const role = String(data.role || "").trim();
     const evidenceUrl = String(data.evidenceUrl || "").trim();
+    if (data.photos !== undefined && !Array.isArray(data.photos)) {
+      throw apiError("Daftar foto bukti harus berupa array.");
+    }
     const photos = Array.isArray(data.photos) ? data.photos : [];
     if (!ACHIEVEMENT_CATEGORIES.includes(category) || !ACHIEVEMENT_LEVELS.includes(level)) throw apiError("Kategori atau tingkat pencapaian tidak valid.");
     if (!title || title.length > 160 || !date || description.length < 10 || description.length > 3000 || role.length > 160 || evidenceUrl.length > 500) {
@@ -1826,12 +1858,17 @@ async function handleAction(body) {
     const [rows] = await pool.execute("SELECT owner_id, mime_type, content FROM media WHERE id = ?", [id]);
     const media = rows[0];
     if (!media) throw apiError("Foto tidak ditemukan.", 404);
+    if (actor.role === "KOOR KP") {
+      const isAchievementPhoto = (await getRows("achievements")).some(item =>
+        Array.isArray(item.photos) && item.photos.some(photo => mediaIdFromUrl(photo) === id));
+      if (isAchievementPhoto) throw apiError("Akses foto NEV Achievements ditolak.", 403);
+    }
     if (actor.role !== "HRD" && media.owner_id !== actor.id) {
       const attendance = (await getRows("attendance")).some(item =>
         mediaIdFromUrl(item.photo) === id && (item.userId === actor.id || actor.role === "KOOR KP" && item.division === actor.division));
       const permit = (await getRows("permits")).some(item =>
         mediaIdFromUrl(item.photo) === id && (item.userId === actor.id || actor.role === "KOOR KP" && item.sessionCreatorId === actor.id));
-      const achievement = (await getRows("achievements")).some(item =>
+      const achievement = actor.role === "STAF" && (await getRows("achievements")).some(item =>
         Array.isArray(item.photos) && item.photos.some(photo => mediaIdFromUrl(photo) === id) && item.staffId === actor.id);
       if (!attendance && !permit && !achievement) throw apiError("Akses foto ditolak.", 403);
     }

@@ -30,6 +30,7 @@ const entities = {
   Warnings: "warnings",
   Complaints: "complaints",
   Aspirations: "aspirations",
+  Achievements: "achievements",
   StaffEvaluations: "staff_evaluations",
   AttendanceCorrections: "attendance_corrections",
   Documents: "documents"
@@ -97,6 +98,10 @@ function tableColumns(table, record) {
     staff_id: record.staffId || null, status: record.status || null
   });
   if (table === "aspirations") Object.assign(result, {
+    request_id: String(record.requestId || "").slice(0, 64) || null,
+    staff_id: record.staffId || null, status: record.status || null
+  });
+  if (table === "achievements") Object.assign(result, {
     request_id: String(record.requestId || "").slice(0, 64) || null,
     staff_id: record.staffId || null, status: record.status || null
   });

@@ -82,6 +82,7 @@ function createMockDbState() {
     staff_evaluations: new Map(),
     attendance_corrections: new Map(),
     documents: new Map(),
+    achievements: new Map(),
     profile_photos: new Map(),
     media: new Map(),
     app_settings: new Map([[1, JSON.stringify({ officeLat: null, officeLng: null, radius: 100, geofenceEnabled: false })]]),
@@ -105,6 +106,7 @@ function cloneState(state) {
     staff_evaluations: new Map([...state.staff_evaluations.entries()].map(([k, v]) => [k, { ...v }])),
     attendance_corrections: new Map([...state.attendance_corrections.entries()].map(([k, v]) => [k, { ...v }])),
     documents: new Map([...state.documents.entries()].map(([k, v]) => [k, { ...v }])),
+    achievements: new Map([...state.achievements.entries()].map(([k, v]) => [k, { ...v }])),
     profile_photos: new Map([...state.profile_photos.entries()].map(([k, v]) => [k, { ...v }])),
     media: new Map([...state.media.entries()].map(([k, v]) => [k, { ...v }])),
     app_settings: new Map([...state.app_settings.entries()]),
@@ -192,13 +194,17 @@ function createMockPool(rootState) {
     }
     if (q.includes("FROM attendance WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo'))")) {
       // deleteMediaIfUnreferenced UNION query
-      const [mediaUrlA, mediaUrlP, mediaIdPP, mediaIdD, mediaUrlW] = params;
+      const [mediaUrlA, mediaUrlP, mediaIdPP, mediaIdD, mediaUrlAch, mediaUrlW] = params;
       const usedInAtt = [...state.attendance.values()].some(r => JSON.parse(r.payload).photo === mediaUrlA);
       const usedInPerm = [...state.permits.values()].some(r => JSON.parse(r.payload).photo === mediaUrlP);
       const usedInPP = [...state.profile_photos.values()].some(r => r.media_id === mediaIdPP);
       const usedInDoc = [...state.documents.values()].some(r => r.payload.includes(mediaIdD));
+      const usedInAch = [...state.achievements.values()].some(r => {
+        const photos = JSON.parse(r.payload).photos;
+        return Array.isArray(photos) && photos.includes(mediaUrlAch);
+      });
       const usedInWarn = [...state.warnings.values()].some(r => JSON.parse(r.payload).attachment?.mediaUrl === mediaUrlW);
-      return [[(usedInAtt || usedInPerm || usedInPP || usedInDoc || usedInWarn) ? { in_use: 1 } : { in_use: 0 }], []];
+      return [[(usedInAtt || usedInPerm || usedInPP || usedInDoc || usedInAch || usedInWarn) ? { in_use: 1 } : { in_use: 0 }], []];
     }
 
     if (q.startsWith("SELECT payload FROM attendance WHERE session_id = ? AND user_id = ?")) {
