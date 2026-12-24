@@ -1418,6 +1418,7 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
   <link rel="stylesheet" href="desktop-layout.css?v=1">
   <link rel="stylesheet" href="mobile-navigation.css?v=7">
 <link rel="stylesheet" href="prototype-ui.css?v=2">
+<link rel="stylesheet" href="admin-dashboard.css?v=1">
 <link rel="stylesheet" href="staff-mobile.css?v=12">
 <link rel="stylesheet" href="staff-evaluation.css?v=1">
   <link rel="stylesheet" href="complaints.css?v=1">
@@ -2304,9 +2305,11 @@ APP
             HRD DASHBOARD
             ================================================= -->
 
-            <section id="page-hrd-dashboard" class="page">
+            <section id="page-hrd-dashboard" class="page admin-dashboard admin-dashboard-hrd">
 
                 <div class="welcome">
+
+                    <div class="admin-welcome-kicker"><i class="fa-solid fa-shield-halved"></i> NEV ADMIN CONSOLE</div>
 
                     <h1>Dashboard HRD</h1>
 
@@ -2314,6 +2317,13 @@ APP
                         Kelola seluruh data absensi NEV.
                     </p>
 
+                </div>
+
+                <div class="admin-quick-actions" aria-label="Akses cepat HRD">
+                    <button type="button" class="admin-quick-action" onclick="showPage('hrd-qr')"><span class="admin-quick-icon quick-red"><i class="fa-solid fa-qrcode"></i></span><span><strong>Buat QR Absensi</strong><small>Mulai sesi kegiatan</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                    <button type="button" class="admin-quick-action" onclick="showPage('staff-recap')"><span class="admin-quick-icon quick-blue"><i class="fa-solid fa-user-check"></i></span><span><strong>Rekap Staf</strong><small>Tinjau presensi organisasi</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                    <button type="button" class="admin-quick-action" onclick="showPage('hrd-permit')"><span class="admin-quick-icon quick-amber"><i class="fa-solid fa-clipboard-check"></i></span><span><strong>Persetujuan</strong><small>Kelola izin dan sakit</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                    <button type="button" class="admin-quick-action" onclick="showPage('users')"><span class="admin-quick-icon quick-purple"><i class="fa-solid fa-users-gear"></i></span><span><strong>Manajemen Akun</strong><small>Kelola akses pengguna</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
                 </div>
 
                 <div class="stats stats-5">
@@ -2841,13 +2851,21 @@ APP
             KOOR KP DASHBOARD
             ================================================= -->
 
-            <section id="page-koor-dashboard" class="page">
+            <section id="page-koor-dashboard" class="page admin-dashboard admin-dashboard-koor">
 
                 <div class="welcome">
+                    <div class="admin-welcome-kicker"><i class="fa-solid fa-people-group"></i> DIVISION CONTROL</div>
                     <h1>Dashboard Koor KP</h1>
                     <p id="koorWelcomeText">
                         Kelola QR dan absensi kegiatan Ngoprek.
                     </p>
+                </div>
+
+                <div class="admin-quick-actions" aria-label="Akses cepat Koor KP">
+                    <button type="button" class="admin-quick-action" onclick="showPage('koor-qr')"><span class="admin-quick-icon quick-red"><i class="fa-solid fa-qrcode"></i></span><span><strong>Buat QR Ngoprek</strong><small>Buat sesi divisi</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                    <button type="button" class="admin-quick-action" onclick="showPage('koor-attendance')"><span class="admin-quick-icon quick-blue"><i class="fa-solid fa-clipboard-list"></i></span><span><strong>Absensi Ngoprek</strong><small>Tinjau kehadiran divisi</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                    <button type="button" class="admin-quick-action" onclick="showPage('staff-recap')"><span class="admin-quick-icon quick-purple"><i class="fa-solid fa-user-check"></i></span><span><strong>Anggota Divisi</strong><small>Rekap staf kewenangan Anda</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+                    <button type="button" class="admin-quick-action" onclick="showPage('koor-permit')"><span class="admin-quick-icon quick-amber"><i class="fa-solid fa-file-medical"></i></span><span><strong>Perizinan</strong><small>Tinjau pengajuan divisi</small></span><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
                 </div>
 
                 <div class="stats stats-5">
