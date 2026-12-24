@@ -126,8 +126,8 @@
       button.setAttribute("aria-controls","sidebar");
       button.setAttribute("aria-haspopup","true");
       button.addEventListener("click",()=>{
-        if(role==="STAF" && isMobile() && typeof window.staffOpenMore==="function"){
-          window.staffOpenMore();
+        if(isMobile() && typeof window.nevOpenMore==="function"){
+          window.nevOpenMore();
           return;
         }
         if(typeof window.toggleSidebar==="function") window.toggleSidebar();

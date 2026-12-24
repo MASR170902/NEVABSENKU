@@ -152,15 +152,34 @@
   document.body.classList.remove("staff-more-open");
    if(moreEscapeHandler){document.removeEventListener("keydown",moreEscapeHandler);moreEscapeHandler=null;}
  }
- window.staffOpenMore=function(){
-  if(!currentUser||currentUser.role!=="STAF")return;
+ window.nevOpenMore=function(){
+  if(!currentUser||!["STAF","HRD","KOOR KP"].includes(currentUser.role))return;
   if(moreDialog){closeMoreDialog();return;}
-  const items=[
-   {page:"staf-aspirasi",label:"Aspirasi",desc:"Sampaikan ide dan masukan",icon:"fa-lightbulb",tone:"blue"},
-   {page:"staf-complaints",label:"Pengaduan",desc:"Kirim pengaduan pribadi",icon:"fa-comment-dots",tone:"slate"},
-   {page:"staff-evaluation",label:"Evaluasi",desc:"Lihat hasil evaluasi staf",icon:"fa-chart-line",tone:"purple"},
-   {page:"documents",label:"Dokumen",desc:"Buka pusat dokumen",icon:"fa-folder-open",tone:"orange"}
-  ];
+  const itemsByRole={
+   STAF:[
+    {page:"staf-aspirasi",label:"Aspirasi",desc:"Sampaikan ide dan masukan",icon:"fa-lightbulb",tone:"blue"},
+    {page:"staf-complaints",label:"Pengaduan",desc:"Kirim pengaduan pribadi",icon:"fa-comment-dots",tone:"slate"},
+    {page:"staff-evaluation",label:"Evaluasi",desc:"Lihat hasil evaluasi staf",icon:"fa-chart-line",tone:"purple"},
+    {page:"documents",label:"Dokumen",desc:"Buka pusat dokumen",icon:"fa-folder-open",tone:"orange"}
+   ],
+   HRD:[
+    {page:"hrd-qr",label:"Buat QR",desc:"Mulai sesi absensi",icon:"fa-qrcode",tone:"red"},
+    {page:"hrd-warning",label:"Surat Peringatan",desc:"Kelola SP staf",icon:"fa-triangle-exclamation",tone:"orange"},
+    {page:"hrd-location",label:"Lokasi",desc:"Atur lokasi kantor",icon:"fa-location-dot",tone:"blue"},
+    {page:"hrd-complaints",label:"Pengaduan",desc:"Tinjau pengaduan staf",icon:"fa-comment-dots",tone:"slate"},
+    {page:"hrd-aspirasi",label:"Aspirasi",desc:"Tinjau aspirasi staf",icon:"fa-lightbulb",tone:"purple"},
+    {page:"hrd-achievements",label:"Achievements",desc:"Verifikasi pencapaian",icon:"fa-trophy",tone:"green"},
+    {page:"users",label:"Akun",desc:"Kelola akun pengguna",icon:"fa-users-gear",tone:"blue"},
+    {page:"settings",label:"Pengaturan",desc:"Pengaturan sistem",icon:"fa-gear",tone:"slate"}
+   ],
+   "KOOR KP":[
+    {page:"koor-permit",label:"Perizinan",desc:"Tinjau izin divisi",icon:"fa-file-medical",tone:"red"},
+    {page:"my-warning",label:"Surat Peringatan",desc:"Lihat surat peringatan",icon:"fa-envelope-open-text",tone:"orange"},
+    {page:"users",label:"Anggota",desc:"Kelola anggota divisi",icon:"fa-users-gear",tone:"blue"},
+    {page:"settings",label:"Pengaturan",desc:"Pengaturan akun",icon:"fa-gear",tone:"slate"}
+   ]
+  };
+  const items=itemsByRole[currentUser.role]||[];
   moreDialog=document.createElement("div");
   moreDialog.className="staff-more-overlay";
   moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Apps</h2><p>Fitur tambahan akun STAF</p></div><button type="button" class="staff-more-close" aria-label="Tutup menu Apps"><i class="fa-solid fa-xmark"></i></button></header><div class="staff-more-grid"></div></section>';
@@ -182,4 +201,5 @@
    document.addEventListener("keydown",moreEscapeHandler);
   moreDialog.querySelector(".staff-more-close").focus();
  };
+ window.staffOpenMore=window.nevOpenMore;
 })();
