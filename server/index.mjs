@@ -49,7 +49,7 @@ const BACKUP_SNAPSHOT_QUERIES = Object.freeze([
   ["Audit Log", "SELECT timestamp, actor_id, actor_name, actor_role, actor_division, action, entity_type, entity_id, summary FROM audit_logs ORDER BY id"]
 ]);
 
-const pool = mysql.createPool({
+let pool = mysql.createPool({
   host: process.env.DB_HOST || "127.0.0.1",
   port: Number(process.env.DB_PORT || 3306),
   database: process.env.DB_NAME || "nev_absenku",
@@ -61,6 +61,11 @@ const pool = mysql.createPool({
   charset: "utf8mb4",
   timezone: "Z"
 });
+
+function setPoolForTest(customPool) {
+  if (process.env.NODE_ENV !== "test") throw new Error("setPoolForTest hanya boleh dipanggil saat NODE_ENV=test.");
+  pool = customPool;
+}
 
 const app = express();
 app.disable("x-powered-by");
@@ -330,18 +335,40 @@ async function getUsers(connection = pool) {
   return rows;
 }
 
-async function insertMedia(dataUrl, ownerId, filename = "photo") {
+function parseImageDataUrl(dataUrl) {
   const match = String(dataUrl || "").match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
-  if (!match) throw apiError("Format foto tidak valid.");
-  if (match[2].length % 4 !== 0) throw apiError("Format foto tidak valid.");
+  if (!match || match[2].length % 4 !== 0) throw apiError("Format foto tidak valid.");
   const content = Buffer.from(match[2], "base64");
   if (!content.length || content.length > 3 * 1024 * 1024) throw apiError("Foto kosong atau melebihi 3 MiB.");
+  return { mimeType: match[1], content };
+}
+
+async function insertMedia(dataUrl, ownerId, filename = "photo", connection = pool) {
+  const { mimeType, content } = parseImageDataUrl(dataUrl);
   const id = crypto.randomBytes(24).toString("hex");
-  await pool.execute(
+  await connection.execute(
     "INSERT INTO media (id, owner_id, mime_type, file_name, content) VALUES (?, ?, ?, ?, ?)",
-    [id, ownerId || null, match[1], String(filename).slice(0, 255), content]
+    [id, ownerId || null, mimeType, String(filename).slice(0, 255), content]
   );
   return `nev-media://${id}`;
+}
+
+async function deleteMediaIfUnreferenced(mediaId, connection = pool) {
+  if (!mediaId) return false;
+  const mediaUrl = `nev-media://${mediaId}`;
+  const [rows] = await connection.execute(
+    `SELECT (
+       EXISTS(SELECT 1 FROM attendance WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo')) = ?)
+       OR EXISTS(SELECT 1 FROM permits WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo')) = ?)
+       OR EXISTS(SELECT 1 FROM profile_photos WHERE media_id = ?)
+       OR EXISTS(SELECT 1 FROM documents WHERE JSON_SEARCH(payload, 'one', ?) IS NOT NULL)
+       OR EXISTS(SELECT 1 FROM warnings WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.mediaUrl')) = ?)
+     ) AS in_use`,
+    [mediaUrl, mediaUrl, mediaId, mediaId, mediaUrl]
+  );
+  if (Number(rows[0]?.in_use) > 0) return false;
+  await connection.execute("DELETE FROM media WHERE id = ?", [mediaId]);
+  return true;
 }
 
 async function insertPdfMedia(base64, ownerId, filename = "surat-peringatan.pdf") {
@@ -638,31 +665,52 @@ async function authenticate(body) {
 }
 
 function validateSession(raw, actor, old) {
-  if (!raw || !isValidId(String(raw.id || "")) || !asDate(raw.date) ||
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
+      !isValidId(String(raw.id || "")) || !asDate(raw.date) ||
       !isValidTime(raw.start) || !isValidTime(raw.end) ||
+      minutes(raw.start) >= minutes(raw.end) ||
       !/^[A-Za-z0-9 _.-]{1,40}$/.test(String(raw.activity || ""))) return null;
   const division = String(raw.division || "-");
   if (division !== "-" && !/^[A-Za-z0-9 _.-]{1,40}$/.test(division)) return null;
   const token = String(raw.token || "");
   if (!/^NEV-ABS-[A-Za-z0-9_-]{4,4000}$/.test(token)) return null;
   const geoEnabled = raw.geoEnabled === true || raw.geoEnabled === "true";
-  const geoLat = raw.geoLat == null || raw.geoLat === "" ? null : Number(raw.geoLat);
-  const geoLng = raw.geoLng == null || raw.geoLng === "" ? null : Number(raw.geoLng);
+  const hasGeoLat = raw.geoLat !== null && raw.geoLat !== undefined && raw.geoLat !== "";
+  const hasGeoLng = raw.geoLng !== null && raw.geoLng !== undefined && raw.geoLng !== "";
+  const geoLat = hasGeoLat ? Number(raw.geoLat) : null;
+  const geoLng = hasGeoLng ? Number(raw.geoLng) : null;
   const geoRadius = raw.geoRadius == null || raw.geoRadius === "" ? null : Number(raw.geoRadius);
   const expireMinutes = raw.expireMinutes == null || raw.expireMinutes === "" ? null : Number(raw.expireMinutes);
   if (geoEnabled &&
-      (!Number.isFinite(geoLat) || geoLat < -90 || geoLat > 90 ||
+      (!hasGeoLat || !hasGeoLng ||
+       !Number.isFinite(geoLat) || geoLat < -90 || geoLat > 90 ||
        !Number.isFinite(geoLng) || geoLng < -180 || geoLng > 180 ||
        !Number.isFinite(geoRadius) || geoRadius < 1 || geoRadius > 5000)) return null;
   if (expireMinutes !== null && (!Number.isFinite(expireMinutes) || expireMinutes < 1 || expireMinutes > 1440)) return null;
-  if (actor.role === "KOOR KP" &&
-      (raw.activity !== "Ngoprek" || division !== actor.division || (old && old.creatorId !== actor.id))) {
-    throw apiError("Koor KP hanya dapat menyimpan sesi Ngoprek miliknya.");
+  if (actor.role === "KOOR KP") {
+    if (old && (old.creatorId !== actor.id || old.activity !== "Ngoprek" || old.division !== actor.division)) {
+      throw apiError("Koor KP hanya dapat menyimpan sesi Ngoprek miliknya.", 403);
+    }
+    if (old && old.attendanceSubmitted === true) {
+      throw apiError("Sesi Ngoprek yang sudah disubmit ke HRD tidak dapat diubah oleh Koor KP.", 403);
+    }
+    if (raw.activity !== "Ngoprek" || division !== actor.division) {
+      throw apiError("Koor KP hanya dapat menyimpan sesi Ngoprek pada divisinya sendiri.", 403);
+    }
   }
+  const createdAt = typeof raw.createdAt === "string" && !Number.isNaN(Date.parse(raw.createdAt))
+    ? raw.createdAt
+    : (old?.createdAt || new Date().toISOString());
+  const updatedAt = typeof raw.updatedAt === "string" && !Number.isNaN(Date.parse(raw.updatedAt))
+    ? raw.updatedAt
+    : (old?.updatedAt || null);
   return {
-    ...raw,
-    id: String(raw.id), activity: String(raw.activity), division,
-    date: String(raw.date), start: String(raw.start), end: String(raw.end),
+    id: String(raw.id),
+    activity: String(raw.activity),
+    division,
+    date: String(raw.date),
+    start: String(raw.start),
+    end: String(raw.end),
     location: String(raw.location || "-").slice(0, 200),
     notes: String(raw.notes || "-").slice(0, 500),
     creatorId: old?.creatorId || actor.id,
@@ -670,11 +718,17 @@ function validateSession(raw, actor, old) {
     creatorRole: old?.creatorRole || actor.role,
     token: old?.token || token,
     active: old ? old.active === true : raw.active === true || raw.active === "true",
+    createdAt,
+    updatedAt,
     attendanceSubmitted: old?.attendanceSubmitted === true,
     submittedAt: old?.submittedAt || null,
     submittedBy: old?.submittedBy || null,
     submittedByName: old?.submittedByName || null,
-    geoEnabled, geoLat, geoLng, geoRadius, expireMinutes
+    geoEnabled,
+    geoLat: geoEnabled ? geoLat : null,
+    geoLng: geoEnabled ? geoLng : null,
+    geoRadius: geoEnabled ? geoRadius : null,
+    expireMinutes
   };
 }
 
@@ -683,7 +737,7 @@ async function saveSessionBatch(actor, data) {
   if (!Array.isArray(data) || data.length > MAX_BATCH) throw apiError("Format data tidak valid.");
   let skipped = 0;
   for (const raw of data) {
-    const old = raw?.id ? await getRecord("sessions", String(raw.id)) : null;
+    const old = raw?.id && isValidId(String(raw.id)) ? await getRecord("sessions", String(raw.id)) : null;
     const clean = validateSession(raw, actor, old);
     if (!clean) { skipped++; continue; }
     await upsertRecord("sessions", clean);
@@ -692,13 +746,74 @@ async function saveSessionBatch(actor, data) {
   return { ok: true, skipped };
 }
 
-function validateAttendance(raw) {
-  const status = ["Hadir", "Izin", "Sakit", "Dispen", "Alpha"];
-  if (!raw || !isValidId(String(raw.id || "")) ||
-      !isValidId(String(raw.sessionId || "")) ||
-      !isValidId(String(raw.userId || "")) ||
-      !asDate(raw.date) || !status.includes(String(raw.status || ""))) return null;
-  return { ...raw, date: String(raw.date), status: String(raw.status) };
+function validateAttendance(raw, context = {}) {
+  const allowedStatuses = ["Hadir", "Izin", "Sakit", "Dispen", "Alpha"];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const id = String(raw.id || "");
+  const sessionId = String(context.old?.sessionId || raw.sessionId || "");
+  const userId = String(context.old?.userId || raw.userId || "");
+  const status = String(raw.status || "");
+  const dateInput = asDate(raw.date);
+  if (!isValidId(id) || !isValidId(sessionId) || !isValidId(userId) ||
+      !dateInput || !allowedStatuses.includes(status)) {
+    return null;
+  }
+
+  const hasLat = raw.lat !== null && raw.lat !== undefined && raw.lat !== "";
+  const hasLng = raw.lng !== null && raw.lng !== undefined && raw.lng !== "";
+  if (hasLat !== hasLng) return null;
+  let lat = null;
+  let lng = null;
+  if (hasLat) {
+    lat = Number(raw.lat);
+    lng = Number(raw.lng);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return null;
+    }
+  }
+
+  let checkIn = context.old?.checkIn || new Date().toISOString();
+  if (!context.old && raw.checkIn !== undefined && raw.checkIn !== null && raw.checkIn !== "") {
+    if (typeof raw.checkIn !== "string" || Number.isNaN(Date.parse(raw.checkIn))) return null;
+    checkIn = new Date(raw.checkIn).toISOString();
+  }
+
+  const old = context.old || null;
+  const session = context.session || null;
+  const targetUser = context.targetUser || null;
+  const actor = context.actor || null;
+  const approvedPermit = context.approvedPermit || null;
+
+  let photo = old?.photo ?? null;
+  let permitId = old?.permitId ?? null;
+  let approvedFromPermit = old ? Boolean(old.approvedFromPermit) : false;
+  if (approvedPermit) {
+    photo = approvedPermit.photo || photo || null;
+    permitId = approvedPermit.id;
+    approvedFromPermit = true;
+  }
+
+  return {
+    id,
+    sessionId,
+    token: old?.token || session?.token || null,
+    userId,
+    userName: targetUser?.name || old?.userName || "",
+    username: targetUser?.username || old?.username || "",
+    activity: session?.activity || old?.activity || "",
+    division: session?.division || old?.division || "-",
+    date: session ? asDate(session.date) || dateInput : dateInput,
+    checkIn,
+    status,
+    creatorId: session?.creatorId || old?.creatorId || actor?.id || null,
+    creatorRole: session?.creatorRole || old?.creatorRole || actor?.role || null,
+    lat: old ? (old.lat ?? null) : lat,
+    lng: old ? (old.lng ?? null) : lng,
+    photo,
+    permitId,
+    approvedFromPermit,
+    markedManuallyBy: old?.markedManuallyBy || (!old && !approvedPermit && actor ? actor.id : null)
+  };
 }
 
 async function saveAttendanceBatch(actor, data) {
@@ -707,31 +822,49 @@ async function saveAttendanceBatch(actor, data) {
   if (!Array.isArray(data) || data.length > MAX_BATCH) throw apiError("Format data tidak valid.");
   let skipped = 0;
   for (const raw of data) {
-    const clean = validateAttendance(raw);
-    if (!clean) { skipped++; continue; }
-    const old = await getRecord("attendance", clean.id);
-    if (old) {
-      clean.userId = old.userId;
-      clean.sessionId = old.sessionId;
-    }
-    const session = await getRecord("sessions", clean.sessionId);
+    const basic = validateAttendance(raw);
+    if (!basic) { skipped++; continue; }
+    const old = await getRecord("attendance", basic.id);
+    const sessionId = old ? old.sessionId : basic.sessionId;
+    const userId = old ? old.userId : basic.userId;
+    const session = await getRecord("sessions", sessionId);
     if (!session) { skipped++; continue; }
+
+    const [targets] = await pool.execute("SELECT id, name, username, role, division FROM users WHERE id = ?", [userId]);
+    const targetUser = targets[0] || null;
+
     if (actor.role === "KOOR KP") {
       if (session.creatorId !== actor.id || session.activity !== "Ngoprek" ||
-          session.division !== actor.division || session.attendanceSubmitted) {
+          session.division !== actor.division) {
+        throw apiError("Koor KP hanya dapat mengelola absensi sesi Ngoprek milik divisinya.", 403);
+      }
+      if (session.attendanceSubmitted === true) {
+        throw apiError("Absensi sesi ini sudah disubmit ke HRD dan tidak dapat diubah.", 403);
+      }
+      if (!targetUser || targetUser.role !== "STAF" || targetUser.division !== actor.division) {
+        throw apiError("Koor KP hanya dapat mengelola absensi STAF di divisinya.", 403);
+      }
+    } else if (actor.role === "HRD") {
+      if (isDraftKoor(session)) {
         skipped++; continue;
       }
-      const [targets] = await pool.execute("SELECT id, name, username, role, division FROM users WHERE id = ?", [clean.userId]);
-      const target = targets[0];
-      if (!target || target.role !== "STAF" || target.division !== actor.division) { skipped++; continue; }
-      Object.assign(clean, {
-        userName: target.name, username: target.username, activity: session.activity,
-        division: session.division, date: session.date, creatorId: session.creatorId,
-        creatorRole: session.creatorRole, token: session.token
-      });
-    } else if (actor.role === "HRD" && isDraftKoor(session)) {
-      skipped++; continue;
+      if (!old && !targetUser) {
+        skipped++; continue;
+      }
     }
+
+    let approvedPermit = null;
+    if (raw.permitId && isValidId(String(raw.permitId))) {
+      const candidatePermit = await getRecord("permits", String(raw.permitId));
+      if (candidatePermit && candidatePermit.sessionId === session.id &&
+          candidatePermit.userId === userId && candidatePermit.status === "Disetujui") {
+        approvedPermit = candidatePermit;
+      }
+    }
+
+    const clean = validateAttendance(raw, { old, session, targetUser, actor, approvedPermit });
+    if (!clean) { skipped++; continue; }
+
     if (!old) {
       const [duplicateRows] = await pool.execute(
         "SELECT id FROM attendance WHERE session_id = ? AND user_id = ? AND id <> ? LIMIT 1",
@@ -741,9 +874,13 @@ async function saveAttendanceBatch(actor, data) {
         const existing = await getRecord("attendance", duplicateRows[0].id);
         if (existing) {
           clean.id = existing.id;
-          clean.photo = clean.photo || existing.photo || null;
-          clean.lat = clean.lat ?? existing.lat ?? null;
-          clean.lng = clean.lng ?? existing.lng ?? null;
+          clean.checkIn = existing.checkIn || clean.checkIn;
+          clean.photo = approvedPermit?.photo || existing.photo || null;
+          clean.lat = existing.lat ?? clean.lat ?? null;
+          clean.lng = existing.lng ?? clean.lng ?? null;
+          clean.permitId = approvedPermit?.id || existing.permitId || null;
+          clean.approvedFromPermit = Boolean(approvedPermit || existing.approvedFromPermit);
+          clean.markedManuallyBy = existing.markedManuallyBy || actor.id;
         } else {
           skipped++; continue;
         }
@@ -795,14 +932,22 @@ async function findSessionByToken(token) {
 }
 
 async function targetGeofence(session) {
-  if (session.geoEnabled && session.geoLat != null && session.geoLng != null) {
+  const hasGeoCoords = session?.geoEnabled &&
+    session.geoLat !== null && session.geoLat !== undefined && session.geoLat !== "" &&
+    session.geoLng !== null && session.geoLng !== undefined && session.geoLng !== "" &&
+    Number.isFinite(Number(session.geoLat)) && Number.isFinite(Number(session.geoLng));
+  if (hasGeoCoords) {
     return { lat: Number(session.geoLat), lng: Number(session.geoLng), radius: Number(session.geoRadius) || 100, label: "lokasi kegiatan" };
   }
   // Kegiatan Ngoprek Koor KP dapat berlangsung di lokasi mana pun. Jangan
   // mewarisi geofence kantor HRD ketika Koor KP tidak mengatur lokasi khusus.
   if (session.creatorRole === "KOOR KP") return null;
   const settings = await getSettings();
-  if (settings.geofenceEnabled && settings.officeLat != null && settings.officeLng != null) {
+  const hasOfficeCoords = settings?.geofenceEnabled &&
+    settings.officeLat !== null && settings.officeLat !== undefined && settings.officeLat !== "" &&
+    settings.officeLng !== null && settings.officeLng !== undefined && settings.officeLng !== "" &&
+    Number.isFinite(Number(settings.officeLat)) && Number.isFinite(Number(settings.officeLng));
+  if (hasOfficeCoords) {
     return { lat: Number(settings.officeLat), lng: Number(settings.officeLng), radius: Number(settings.radius) || 100, label: "lokasi kantor" };
   }
   return null;
@@ -832,10 +977,21 @@ async function addAttendance(actor, data) {
   const deadline = expireAt !== null && expireAt < end ? expireAt : end + 10;
   if (minutes(now.time) < start - 15) throw apiError("QR belum aktif. Absensi dibuka 15 menit sebelum kegiatan.");
   if (minutes(now.time) > deadline) throw apiError("Absensi sudah melewati batas waktu kegiatan.");
-  const lat = Number.isFinite(Number(data.lat)) ? Number(data.lat) : null;
-  const lng = Number.isFinite(Number(data.lng)) ? Number(data.lng) : null;
+
+  const rawLat = data?.lat;
+  const rawLng = data?.lng;
+  const hasLat = rawLat !== null && rawLat !== undefined && rawLat !== "";
+  const hasLng = rawLng !== null && rawLng !== undefined && rawLng !== "";
+  if (hasLat !== hasLng) throw apiError("Koordinat lokasi tidak valid.");
+  const lat = hasLat ? Number(rawLat) : null;
+  const lng = hasLng ? Number(rawLng) : null;
+  if (hasLat && (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180)) {
+    throw apiError("Koordinat lokasi tidak valid.");
+  }
+
   const target = await targetGeofence(session);
-  if (!target) {
+  const geofenceRequired = session.creatorRole !== "KOOR KP" || Boolean(target);
+  if (geofenceRequired && !target) {
     throw apiError("Lokasi presensi belum dikonfigurasi HRD. Presensi belum dapat dilakukan.", 409);
   }
   if (target) {
@@ -845,38 +1001,53 @@ async function addAttendance(actor, data) {
       throw apiError(`Anda berada di luar radius ${target.label} (${Math.round(distance)} m dari titik, batas ${target.radius} m).`);
     }
   }
-  const photo = await insertMedia(data.photo, actor.id, `${actor.username}-attendance`);
-  const record = {
-    id: makeId("ATT"), sessionId: session.id, token: session.token,
-    userId: actor.id, userName: actor.name, username: actor.username,
-    activity: session.activity, division: session.division, date: session.date,
-    checkIn: now.iso, status: "Hadir", creatorId: session.creatorId,
-    creatorRole: session.creatorRole, lat, lng, photo, permitId: null,
-    approvedFromPermit: false
-  };
-  // Serialize the final duplicate check while preserving historical duplicate rows.
+
+  // Validasi format & ukuran foto sebelum mengambil lock / membuka transaksi.
+  parseImageDataUrl(data.photo);
+
+  // Serialize duplicate check + simpan media & absensi secara atomik dalam transaksi.
   const connection = await pool.getConnection();
   const lockName = crypto.createHash("sha256")
     .update(`${session.id}:${actor.id}`).digest("hex");
   let locked = false;
+  let transactionStarted = false;
+  let record = null;
   try {
     const [lockRows] = await connection.execute("SELECT GET_LOCK(?, 5) AS acquired", [lockName]);
     if (Number(lockRows[0]?.acquired) !== 1) throw apiError("Absensi sedang diproses. Silakan coba kembali.", 503);
     locked = true;
+    await connection.beginTransaction();
+    transactionStarted = true;
     const [rows] = await connection.execute(
       "SELECT payload FROM attendance WHERE session_id = ? AND user_id = ? LIMIT 1",
       [session.id, actor.id]
     );
     if (rows[0]) {
-      await pool.execute("DELETE FROM media WHERE id = ?", [mediaIdFromUrl(photo)]);
+      await connection.rollback();
+      transactionStarted = false;
       return { ok: true, record: parseJson(rows[0].payload), duplicate: true };
     }
+    const photo = await insertMedia(data.photo, actor.id, `${actor.username}-attendance`, connection);
+    record = {
+      id: makeId("ATT"), sessionId: session.id, token: session.token,
+      userId: actor.id, userName: actor.name, username: actor.username,
+      activity: session.activity, division: session.division, date: session.date,
+      checkIn: now.iso, status: "Hadir", creatorId: session.creatorId,
+      creatorRole: session.creatorRole, lat, lng, photo, permitId: null,
+      approvedFromPermit: false
+    };
     await insertRecord("attendance", record, connection);
+    await connection.commit();
+    transactionStarted = false;
   } catch (error) {
-    await pool.execute("DELETE FROM media WHERE id = ?", [mediaIdFromUrl(photo)]);
+    if (transactionStarted) {
+      try { await connection.rollback(); } catch (_rollbackErr) {}
+    }
     throw error;
   } finally {
-    if (locked) await connection.execute("SELECT RELEASE_LOCK(?)", [lockName]);
+    if (locked) {
+      try { await connection.execute("SELECT RELEASE_LOCK(?)", [lockName]); } catch (_releaseErr) {}
+    }
     connection.release();
   }
   await audit(actor, "attendance.checkin", "attendance", record.id, `Check-in berhasil untuk sesi ${session.id}.`);
@@ -1145,38 +1316,76 @@ async function handleAction(body) {
   if (action === "updateUser") return { ok: true, user: await updateUserIdentity(actor, data) };
   if (action === "deleteUser") return removeUser(actor, data);
   if (action === "deleteSession") {
-    const session = await getRecord("sessions", String(data.sessionId || ""));
-    if (!session) throw apiError("Kegiatan tidak ditemukan.", 404);
-    if (actor.role === "KOOR KP" &&
-        (session.creatorId !== actor.id || session.activity !== "Ngoprek" || session.division !== actor.division)) {
-      throw apiError("Akses ditolak.", 403);
-    }
+    const sessionId = String(data.sessionId || "");
+    if (!isValidId(sessionId)) throw apiError("ID kegiatan tidak valid.");
     if (!["HRD", "KOOR KP"].includes(actor.role)) throw apiError("Akses ditolak.", 403);
-    const sessionAttendance = (await getRows("attendance")).filter(item => item.sessionId === session.id);
-    const sessionPermits = (await getRows("permits")).filter(item => item.sessionId === session.id);
-    const mediaIds = new Set([...sessionAttendance, ...sessionPermits]
-      .map(item => mediaIdFromUrl(item.photo)).filter(Boolean));
-    for (const entity of ["attendance", "permits"]) {
-      for (const item of (entity === "attendance" ? sessionAttendance : sessionPermits)) {
-        await deleteRecord(entity, item.id);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [sessionRows] = await connection.execute("SELECT payload FROM sessions WHERE id = ? FOR UPDATE", [sessionId]);
+      const session = sessionRows[0] ? parseJson(sessionRows[0].payload) : null;
+      if (!session) throw apiError("Kegiatan tidak ditemukan.", 404);
+      if (actor.role === "KOOR KP") {
+        if (session.creatorId !== actor.id || session.activity !== "Ngoprek" || session.division !== actor.division) {
+          throw apiError("Akses ditolak.", 403);
+        }
+        if (session.attendanceSubmitted === true) {
+          throw apiError("Sesi Ngoprek yang sudah disubmit ke HRD tidak dapat dihapus oleh Koor KP.", 403);
+        }
       }
+      const [attRows] = await connection.execute("SELECT id, payload FROM attendance WHERE session_id = ? FOR UPDATE", [session.id]);
+      const [permRows] = await connection.execute("SELECT id, payload FROM permits WHERE session_id = ? FOR UPDATE", [session.id]);
+      const sessionAttendance = attRows.map(row => parseJson(row.payload));
+      const sessionPermits = permRows.map(row => parseJson(row.payload));
+      const mediaIds = new Set([...sessionAttendance, ...sessionPermits]
+        .map(item => mediaIdFromUrl(item.photo)).filter(Boolean));
+      await connection.execute("DELETE FROM attendance WHERE session_id = ?", [session.id]);
+      await connection.execute("DELETE FROM permits WHERE session_id = ?", [session.id]);
+      await deleteRecord("sessions", session.id, connection);
+      for (const mediaId of mediaIds) await deleteMediaIfUnreferenced(mediaId, connection);
+      await audit(actor, "session.delete", "session", session.id, "Kegiatan dihapus.", connection);
+      await connection.commit();
+      return { ok: true };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
     }
-    for (const mediaId of mediaIds) await pool.execute("DELETE FROM media WHERE id = ?", [mediaId]);
-    await deleteRecord("sessions", session.id);
-    await audit(actor, "session.delete", "session", session.id, "Kegiatan dihapus.");
-    return { ok: true };
   }
   if (action === "deleteAttendance") {
     const id = String(data.attendanceId || "");
-    const record = await getRecord("attendance", id);
-    if (!record) throw apiError("Data absensi tidak ditemukan.", 404);
-    if (actor.role === "KOOR KP" && record.creatorId !== actor.id) throw apiError("Akses ditolak.", 403);
+    if (!isValidId(id)) throw apiError("ID absensi tidak valid.");
     if (!["HRD", "KOOR KP"].includes(actor.role)) throw apiError("Akses ditolak.", 403);
-    await deleteRecord("attendance", id);
-    const mediaId = mediaIdFromUrl(record.photo);
-    if (mediaId) await pool.execute("DELETE FROM media WHERE id = ?", [mediaId]);
-    await audit(actor, "attendance.delete", "attendance", id, "Data absensi dihapus.");
-    return { ok: true };
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [attRows] = await connection.execute("SELECT payload FROM attendance WHERE id = ? FOR UPDATE", [id]);
+      const record = attRows[0] ? parseJson(attRows[0].payload) : null;
+      if (!record) throw apiError("Data absensi tidak ditemukan.", 404);
+      if (actor.role === "KOOR KP") {
+        const [sessRows] = await connection.execute("SELECT payload FROM sessions WHERE id = ? FOR UPDATE", [String(record.sessionId || "")]);
+        const session = sessRows[0] ? parseJson(sessRows[0].payload) : null;
+        if (!session || session.creatorId !== actor.id || session.activity !== "Ngoprek" ||
+            session.division !== actor.division || record.division !== actor.division) {
+          throw apiError("Akses ditolak.", 403);
+        }
+        if (session.attendanceSubmitted === true) {
+          throw apiError("Absensi pada sesi yang sudah disubmit ke HRD tidak dapat dihapus oleh Koor KP.", 403);
+        }
+      }
+      await deleteRecord("attendance", id, connection);
+      const mediaId = mediaIdFromUrl(record.photo);
+      if (mediaId) await deleteMediaIfUnreferenced(mediaId, connection);
+      await audit(actor, "attendance.delete", "attendance", id, "Data absensi dihapus.", connection);
+      await connection.commit();
+      return { ok: true };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
   if (action === "purgeData") {
     if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat menghapus data absensi.", 403);
@@ -1863,12 +2072,16 @@ async function start() {
   app.listen(PORT, "0.0.0.0", () => console.info(`NEV Absenku berjalan pada port ${PORT}`));
 }
 
-start().catch(error => {
-  console.error("Backend gagal dijalankan:", error);
-  process.exitCode = 1;
-});
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun && process.env.NEV_NO_AUTO_START !== "1") {
+  start().catch(error => {
+    console.error("Backend gagal dijalankan:", error);
+    process.exitCode = 1;
+  });
+}
 
 export {
-  app, hashPassword, verifyPassword, safeUser, isDraftKoor, validateSession,
-  entityColumns, currentWib
+  app, pool, setPoolForTest, hashPassword, verifyPassword, safeUser, isDraftKoor, validateSession,
+  validateAttendance, targetGeofence, addAttendance, saveSessionBatch, saveAttendanceBatch,
+  insertMedia, deleteMediaIfUnreferenced, handleAction, entityColumns, currentWib
 };

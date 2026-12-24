@@ -373,9 +373,15 @@ async function checkGeofence(session){
     });
     const location=position&&position.location||null;
 
-    // Presensi selalu membutuhkan titik dan radius yang dikonfigurasi HRD.
-    // Tanpa target, jangan menganggap lokasi valid secara default.
+    // Untuk kegiatan QR Ngoprek milik KOOR KP tanpa lokasi khusus, presensi diperbolehkan
+    // tanpa validasi radius kantor. Untuk sesi HRD, geofence tetap wajib dikonfigurasi.
     if(!target){
+        if(session && session.creatorRole==="KOOR KP"){
+            return {
+                enforced:false, ok:true, configurationMissing:false, location,
+                distance:null, radius:null, source:"none"
+            };
+        }
         return {
             enforced:true, ok:false, configurationMissing:true, location,
             distance:null, radius:null, source:"none", error:new Error("Lokasi presensi belum dikonfigurasi HRD.")
@@ -590,6 +596,13 @@ function beginAttendanceCapture(session,token){
                 statusEl.style.background="#fee2e2";
                 statusEl.style.color="#b91c1c";
             }
+        }else{
+            attempt.locationOk=true;
+            statusEl.textContent=result.location
+                ?"Lokasi tercatat (kegiatan Ngoprek tanpa geofence khusus)."
+                :"Lokasi tidak tersedia, namun kegiatan Ngoprek ini tidak mewajibkan geofence khusus.";
+            statusEl.style.background="#f7f7f7";
+            statusEl.style.color="#555";
         }
     }).catch(error=>{
         if(pendingAttendance!==attempt)return;

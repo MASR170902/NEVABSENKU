@@ -629,7 +629,16 @@ function sanitizeList(key,data){
 }
 
 function filterPushPayload(key,data){
-    if(key!==DB.attendance || !Array.isArray(data) || typeof currentUser==="undefined" || !currentUser) return data;
+    if(!Array.isArray(data) || typeof currentUser==="undefined" || !currentUser) return data;
+    if(key===DB.sessions){
+        if(currentUser.role==="KOOR KP"){
+            return data.filter(sess=>sess && sess.creatorId===currentUser.id &&
+                sess.activity==="Ngoprek" && sess.division===currentUser.division &&
+                sess.attendanceSubmitted!==true);
+        }
+        return data;
+    }
+    if(key!==DB.attendance) return data;
     const sessions=load(DB.sessions)||[];
     const sessionById=new Map(sessions.map(s=>[s.id,s]));
     return data.filter(item=>{
@@ -652,7 +661,7 @@ function pushToCloud(key,data){
     const action=CLOUD_ACTION_BY_KEY[key];
     if(!action) return Promise.resolve(false);
     const payload=filterPushPayload(key,data);
-    if(key===DB.attendance && Array.isArray(payload) && payload.length===0){
+    if((key===DB.attendance || key===DB.sessions) && Array.isArray(payload) && payload.length===0){
         return Promise.resolve(true);
     }
     const queuedId=queueCloudAction(action,payload);

@@ -137,5 +137,11 @@ assert.match(backend, /function buildHtmlCsp\(nonce\)/);
 assert.match(backend, /script-src 'self' 'nonce-\$\{nonce\}'/);
 assert.match(html, /all\.min\.css"[\s\S]*integrity="sha384-/);
 assert.match(html, /qrcode\.min\.js"[\s\S]*integrity="sha384-/);
+assert.match(backend, /const geofenceRequired = session\.creatorRole !== "KOOR KP" \|\| Boolean\(target\)/);
+assert.match(backend, /if \(old && old\.attendanceSubmitted === true\)/);
+assert.match(backend, /if \(session\.attendanceSubmitted === true\) \{\s*throw apiError\("Sesi Ngoprek yang sudah disubmit ke HRD tidak dapat dihapus oleh Koor KP\.", 403\)/);
+assert.match(backend, /if \(session\.attendanceSubmitted === true\) \{\s*throw apiError\("Absensi pada sesi yang sudah disubmit ke HRD tidak dapat dihapus oleh Koor KP\.", 403\)/);
+assert.match(backend, /async function deleteMediaIfUnreferenced/);
+assert.doesNotMatch(backend, /function validateAttendance[\s\S]{0,1200}return \{ \.\.\.raw/);
 
 console.log("PASS: role privacy, API authentication, attendance checks, MariaDB media access, HRD-only backups/photo cleanup, and request timeouts.");
