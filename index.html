@@ -1422,6 +1422,7 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 <link rel="stylesheet" href="staff-mobile.css?v=12">
 <link rel="stylesheet" href="staff-evaluation.css?v=1">
   <link rel="stylesheet" href="complaints.css?v=1">
+  <link rel="stylesheet" href="achievements.css?v=1">
   <link rel="stylesheet" href="documents.css?v=1">
 <style id="nev-login-refresh">
 .nev-login-screen{min-height:100vh!important;min-height:100svh!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:34px 20px!important;overflow-x:hidden;background:radial-gradient(ellipse at 13% 22%,rgba(229,9,20,.25),transparent 38%),radial-gradient(ellipse at 88% 82%,rgba(120,12,38,.17),transparent 34%),linear-gradient(135deg,#151014 0%,#09090d 54%,#111116 100%)!important}
@@ -1805,7 +1806,7 @@ APP
         <button type="button" class="staff-mobile-feature" onclick="showPage('documents')"><span class="feature-icon feature-purple"><i class="fa-solid fa-book-open"></i></span><b>AD/ART</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('staf-permit')"><span class="feature-icon feature-red"><i class="fa-solid fa-briefcase-medical"></i></span><b>Perizinan</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('my-warning')"><span class="feature-icon feature-orange"><i class="fa-solid fa-triangle-exclamation"></i></span><b>Surat Peringatan</b></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-history')"><span class="feature-icon feature-green"><i class="fa-solid fa-trophy"></i></span><b>NEV Achievements</b><small>Riwayat pencapaian</small></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-achievements')"><span class="feature-icon feature-green"><i class="fa-solid fa-trophy"></i></span><b>NEV Achievements</b><small>Input pencapaian</small></button>
         <button type="button" class="staff-mobile-feature" onclick="staffOpenMore()"><span class="feature-icon feature-slate"><i class="fa-solid fa-grip"></i></span><b>Lainnya</b><small>Fitur tambahan</small></button>
         
       </div>
@@ -4008,7 +4009,6 @@ APP
 
                     </div>
 
-
                     <div class="illustration">
 
                         <div class="illustration-icon">
@@ -4220,6 +4220,36 @@ APP
                         <div id="hrdAspirationList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat aspirasi staf…</div></div>
                     </section>
                 </div>
+            </section>
+
+            <section id="page-staf-achievements" class="page">
+                <div class="complaints-page achievements-page">
+                    <section class="section-card complaint-form-card">
+                        <div class="section-header">
+                            <div><h3><i class="fa-solid fa-trophy"></i> Input NEV Achievements</h3><p>Catat pencapaian Anda untuk diverifikasi oleh HRD.</p></div>
+                        </div>
+                        <form id="staffAchievementForm" onsubmit="submitStaffAchievement(event)">
+                            <div class="form-row achievements-form-grid">
+                                <div class="form-group"><label for="staffAchievementCategory">Kategori</label><select id="staffAchievementCategory" class="form-control" required><option value="">Pilih kategori</option><option>Akademik</option><option>Organisasi</option><option>Kepanitiaan</option><option>Kompetisi</option><option>Sertifikasi</option><option>Proyek/Karya</option><option>Lainnya</option></select></div>
+                                <div class="form-group"><label for="staffAchievementLevel">Tingkat</label><select id="staffAchievementLevel" class="form-control" required><option value="">Pilih tingkat</option><option>Internal NEV</option><option>Kampus</option><option>Regional</option><option>Nasional</option><option>Internasional</option></select></div>
+                            </div>
+                            <div class="form-group"><label for="staffAchievementTitle">Judul Pencapaian</label><input id="staffAchievementTitle" class="form-control" maxlength="160" placeholder="Contoh: Juara 1 Lomba ..." required></div>
+                            <div class="form-row achievements-form-grid">
+                                <div class="form-group"><label for="staffAchievementDate">Tanggal Pencapaian</label><input id="staffAchievementDate" class="form-control" type="date" required></div>
+                                <div class="form-group"><label for="staffAchievementRole">Peran Anda <small>(opsional)</small></label><input id="staffAchievementRole" class="form-control" maxlength="160" placeholder="Contoh: Ketua tim"></div>
+                            </div>
+                            <div class="form-group"><label for="staffAchievementDescription">Deskripsi</label><textarea id="staffAchievementDescription" class="form-control" rows="5" minlength="10" maxlength="3000" placeholder="Jelaskan pencapaian dan hasilnya (10–3.000 karakter)." required></textarea></div>
+                            <div class="form-group"><label for="staffAchievementPhotos">Foto Bukti <small>(opsional, maksimal 5 foto / total 10 MB)</small></label><input id="staffAchievementPhotos" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="previewAchievementPhotos(event)"><small>Format JPG, PNG, atau WEBP. Foto akan diperkecil sebelum disimpan.</small><div id="staffAchievementPhotoPreview" class="achievement-photo-preview" aria-live="polite"></div></div>
+                            <p class="complaint-privacy-note"><i class="fa-solid fa-shield-halved"></i> Pengajuan akan berstatus Menunggu sampai diverifikasi oleh HRD.</p>
+                            <button id="staffAchievementSubmit" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Kirim Pencapaian</button>
+                        </form>
+                    </section>
+                    <section class="section-card"><div class="section-header"><div><h3>Pencapaian Saya</h3><p>Lihat status verifikasi dan tanggapan HRD.</p></div><button type="button" class="btn btn-secondary" onclick="loadStaffAchievements()"><i class="fa-solid fa-rotate"></i> Muat ulang</button></div><div id="staffAchievementList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat pencapaian…</div></div></section>
+                </div>
+            </section>
+
+            <section id="page-hrd-achievements" class="page">
+                <div class="complaints-page achievements-page"><section class="section-card"><div class="section-header"><div><h3><i class="fa-solid fa-trophy"></i> Verifikasi NEV Achievements</h3><p>Periksa dan tindak lanjuti pengajuan pencapaian staf.</p></div><button type="button" class="btn btn-secondary" onclick="loadHrdAchievements()"><i class="fa-solid fa-rotate"></i> Muat ulang</button></div><div class="complaint-filter"><label for="hrdAchievementFilter">Filter status</label><select id="hrdAchievementFilter" class="form-control" onchange="renderHrdAchievements()"><option>Semua</option><option>Menunggu</option><option>Disetujui</option><option>Perlu Perbaikan</option><option>Ditolak</option></select></div><div id="hrdAchievementList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat pengajuan pencapaian…</div></div></section></div>
             </section>
 
 
@@ -5001,6 +5031,7 @@ function buildSidebar(){
         html+=menuItem("hrd-location","fa-location-dot","Lokasi & Radius");
         html+=menuItem("hrd-complaints","fa-inbox","Pengaduan Staf");
         html+=menuItem("hrd-aspirasi","fa-lightbulb","Aspirasi Staf");
+        html+=menuItem("hrd-achievements","fa-trophy","NEV Achievements");
         html+=menuTitle("ADMINISTRASI");
         html+=menuItem("users","fa-users-gear","Manajemen Akun");
         html+=menuItem("settings","fa-user-gear","Pengaturan");
@@ -5052,8 +5083,8 @@ function showPage(page){
     if(!currentUser) return;
 
     const allowed = {
-        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "staff-evaluation", "documents", "staf-profile", "settings"],
-        "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "users", "documents", "settings"],
+        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-achievements", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "staff-evaluation", "documents", "staf-profile", "settings"],
+        "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "hrd-achievements", "users", "documents", "settings"],
         "KOOR KP":["koor-dashboard", "koor-qr", "koor-attendance", "staff-recap", "koor-permit", "users", "my-warning", "settings"]
     };
 
@@ -5079,12 +5110,14 @@ function showPage(page){
         "staf-scan":"Scan QR Absensi",
         "staf-calendar":"Kalender",
         "staf-history":"Riwayat Absensi",
+        "staf-achievements":"NEV Achievements",
         "staff-evaluation":"Evaluasi",
         "staf-permit":"Izin/Sakit",
         "staf-complaints":"Pengaduan Saya",
         "hrd-complaints":"Pengaduan Staf",
         "staf-aspirasi":"Aspirasi Saya",
         "hrd-aspirasi":"Aspirasi Staf",
+        "hrd-achievements":"NEV Achievements",
         "hrd-dashboard":"Dashboard HRD",
         "hrd-qr":"Buat QR Absensi",
         "staff-recap":"Rekap per Staf",
@@ -5110,6 +5143,7 @@ function showPage(page){
 
     if(page==="staf-dashboard") renderStafDashboard();
     if(page==="staf-history") renderStafHistory();
+    if(page==="staf-achievements" && typeof loadStaffAchievements==="function") loadStaffAchievements();
     if(page==="staff-evaluation" && typeof renderStaffEvaluations==="function") renderStaffEvaluations();
     if(page==="staf-calendar") renderCalendar();
     if(page==="staf-permit"){ populatePermitSessionOptions(); renderPermitHistory(); }
@@ -5118,6 +5152,7 @@ function showPage(page){
     if(page==="staff-recap") initStaffRecapPage();
     if(page==="hrd-permit") renderPermitApproval("hrd");
     if(page==="hrd-warning" && typeof renderHrdWarnings==="function") renderHrdWarnings();
+    if(page==="hrd-achievements" && typeof loadHrdAchievements==="function") loadHrdAchievements();
     if(page==="my-warning" && typeof renderMyWarnings==="function") renderMyWarnings();
     if(page==="hrd-location") setTimeout(initOfficeMap, 50);
     if(page==="users") renderUsers();
@@ -8874,6 +8909,7 @@ function consumePendingAttendance(){
 <script src="documents.js?v=1"></script>
 <script src="complaints.js?v=2"></script>
 <script src="aspirations.js?v=2"></script>
+<script src="achievements.js?v=2"></script>
 
 </body>
 </html>

@@ -19,6 +19,8 @@ const MIN_PASSWORD_LENGTH = 8;
 const CODE_VERSION = "mariadb-v1";
 const DOCUMENT_CATEGORIES = ["AD/ART", "Peraturan Organisasi", "SOP", "Tata Tertib", "Kebijakan", "Lainnya"];
 const ASPIRATION_CATEGORIES = ["Lingkungan Kerja", "Program/Kegiatan", "Fasilitas", "Kesejahteraan", "Lainnya"];
+const ACHIEVEMENT_CATEGORIES = ["Akademik", "Organisasi", "Kepanitiaan", "Kompetisi", "Sertifikasi", "Proyek/Karya", "Lainnya"];
+const ACHIEVEMENT_LEVELS = ["Internal NEV", "Kampus", "Regional", "Nasional", "Internasional"];
 
 const ENTITY_TABLES = Object.freeze({
   sessions: "sessions",
@@ -27,6 +29,7 @@ const ENTITY_TABLES = Object.freeze({
   warnings: "warnings",
   complaints: "complaints",
   aspirations: "aspirations",
+  achievements: "achievements",
   evaluations: "staff_evaluations",
   corrections: "attendance_corrections",
   documents: "documents"
@@ -40,6 +43,7 @@ const BACKUP_SNAPSHOT_QUERIES = Object.freeze([
   ["Warnings", "SELECT id, target_id, payload, updated_at FROM warnings ORDER BY id"],
   ["Complaints", "SELECT id, request_id, staff_id, status, payload, updated_at FROM complaints ORDER BY id"],
   ["Aspirations", "SELECT id, request_id, staff_id, status, payload, updated_at FROM aspirations ORDER BY id"],
+  ["Achievements", "SELECT id, request_id, staff_id, status, payload, updated_at FROM achievements ORDER BY id"],
   ["Evaluations", "SELECT id, staff_id, evaluator_id, period, payload, updated_at FROM staff_evaluations ORDER BY id"],
   ["Corrections", "SELECT id, staff_id, status, payload, updated_at FROM attendance_corrections ORDER BY id"],
   ["Documents", "SELECT id, status, payload, updated_at FROM documents ORDER BY id"],
@@ -241,6 +245,10 @@ function entityColumns(entity, record) {
     columns.request_id = String(record.requestId || "").slice(0, 64) || null;
     columns.staff_id = record.staffId || null;
     columns.status = record.status || null;
+  } else if (entity === "achievements") {
+    columns.request_id = String(record.requestId || "").slice(0, 64) || null;
+    columns.staff_id = record.staffId || null;
+    columns.status = record.status || null;
   } else if (entity === "evaluations") {
     columns.staff_id = record.staffId || null;
     columns.evaluator_id = record.evaluatorId || null;
@@ -362,9 +370,10 @@ async function deleteMediaIfUnreferenced(mediaId, connection = pool) {
        OR EXISTS(SELECT 1 FROM permits WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo')) = ?)
        OR EXISTS(SELECT 1 FROM profile_photos WHERE media_id = ?)
        OR EXISTS(SELECT 1 FROM documents WHERE JSON_SEARCH(payload, 'one', ?) IS NOT NULL)
+       OR EXISTS(SELECT 1 FROM achievements WHERE JSON_SEARCH(payload, 'one', ?) IS NOT NULL)
        OR EXISTS(SELECT 1 FROM warnings WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.attachment.mediaUrl')) = ?)
      ) AS in_use`,
-    [mediaUrl, mediaUrl, mediaId, mediaId, mediaUrl]
+    [mediaUrl, mediaUrl, mediaId, mediaId, mediaId, mediaUrl]
   );
   if (Number(rows[0]?.in_use) > 0) return false;
   await connection.execute("DELETE FROM media WHERE id = ?", [mediaId]);
@@ -1216,11 +1225,34 @@ async function reviewAspiration(actor, data) {
   return { ok: true, aspiration };
 }
 
+async function reviewAchievement(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat memverifikasi pencapaian.", 403);
+  const id = String(data.achievementId || "");
+  const achievement = await getRecord("achievements", id);
+  if (!achievement) throw apiError("Pencapaian tidak ditemukan.", 404);
+  const status = String(data.status || "");
+  if (!["Menunggu", "Disetujui", "Perlu Perbaikan", "Ditolak"].includes(status)) {
+    throw apiError("Status pencapaian tidak valid.");
+  }
+  Object.assign(achievement, {
+    status, response: String(data.response || "").trim().slice(0, 2000),
+    reviewedBy: actor.id, reviewedByName: actor.name,
+    reviewedAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+  });
+  await upsertRecord("achievements", achievement);
+  await audit(actor, "achievement.review", "achievement", id, `Status pencapaian diperbarui menjadi ${status}.`);
+  return { ok: true, achievement };
+}
+
 async function deleteStaffFeedback(actor, data, entity, label, action) {
   if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat menghapus data ini.", 403);
-  const id = String(data?.[entity === "complaints" ? "complaintId" : "aspirationId"] || "");
+  const idKey = entity === "complaints" ? "complaintId" : entity === "aspirations" ? "aspirationId" : "achievementId";
+  const id = String(data?.[idKey] || "");
   const record = await getRecord(entity, id);
   if (!record) throw apiError(`${label} tidak ditemukan.`, 404);
+  if (entity === "achievements" && Array.isArray(record.photos)) {
+    for (const photo of record.photos) await deleteMediaIfUnreferenced(mediaIdFromUrl(photo));
+  }
   await deleteRecord(entity, id);
   await audit(actor, action, entity === "complaints" ? "complaint" : "aspiration", id, `${label} dihapus.`);
   return { ok: true };
@@ -1558,6 +1590,71 @@ async function handleAction(body) {
   }
   if (action === "reviewAspiration") return reviewAspiration(actor, data);
   if (action === "deleteAspiration") return deleteStaffFeedback(actor, data, "aspirations", "Aspirasi", "aspiration.delete");
+  if (action === "getAchievements") {
+    if (!["STAF", "HRD"].includes(actor.role)) throw apiError("Akses NEV Achievements ditolak.", 403);
+    const records = await getRows("achievements");
+    return { ok: true, records: records.filter(item => actor.role === "HRD" || item.staffId === actor.id) };
+  }
+  if (action === "submitAchievement") {
+    if (actor.role !== "STAF") throw apiError("Hanya STAF yang dapat mengirim pencapaian.", 403);
+    const requestId = String(data.requestId || makeId("REQ"));
+    if (!isValidId(requestId)) throw apiError("ID permintaan pencapaian tidak valid.");
+    const category = String(data.category || "").trim();
+    const level = String(data.level || "").trim();
+    const title = String(data.title || "").trim();
+    const date = asDate(data.achievementDate);
+    const description = String(data.description || "").trim();
+    const role = String(data.role || "").trim();
+    const evidenceUrl = String(data.evidenceUrl || "").trim();
+    const photos = Array.isArray(data.photos) ? data.photos : [];
+    if (!ACHIEVEMENT_CATEGORIES.includes(category) || !ACHIEVEMENT_LEVELS.includes(level)) throw apiError("Kategori atau tingkat pencapaian tidak valid.");
+    if (!title || title.length > 160 || !date || description.length < 10 || description.length > 3000 || role.length > 160 || evidenceUrl.length > 500) {
+      throw apiError("Lengkapi judul, tanggal, deskripsi, dan data pencapaian dengan format yang valid.");
+    }
+    if (evidenceUrl && !/^https:\/\//i.test(evidenceUrl)) throw apiError("Tautan bukti harus menggunakan HTTPS.");
+    if (photos.length > 5) throw apiError("Maksimal 5 foto bukti dapat diunggah.");
+    const photoPayloads = photos.map(photo => {
+      const parsed = parseImageDataUrl(photo);
+      return { dataUrl: photo, bytes: parsed.content.length };
+    });
+    if (photoPayloads.reduce((sum, photo) => sum + photo.bytes, 0) > 10 * 1024 * 1024) {
+      throw apiError("Total ukuran foto maksimal 10 MiB per pengajuan.");
+    }
+    const record = {
+      id: makeId("ACH"), requestId, submittedAt: new Date().toISOString(),
+      staffId: actor.id, staffName: actor.name, staffUsername: actor.username, division: actor.division,
+      category, level, title, achievementDate: date, description, role, evidenceUrl, photos: [],
+      status: "Menunggu", response: "", reviewedBy: null, reviewedByName: null, reviewedAt: null,
+      updatedAt: new Date().toISOString()
+    };
+    const [existing] = await pool.execute("SELECT payload, staff_id FROM achievements WHERE request_id = ?", [requestId]);
+    if (existing[0]) {
+      if (existing[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
+      return { ok: true, achievement: parseJson(existing[0].payload), duplicate: true };
+    }
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      for (let index = 0; index < photoPayloads.length; index += 1) {
+        record.photos.push(await insertMedia(photoPayloads[index].dataUrl, actor.id, `${actor.username}-achievement-${index + 1}`, connection));
+      }
+      await insertRecord("achievements", record, connection);
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      if (error.code !== "ER_DUP_ENTRY") throw error;
+      const [duplicates] = await pool.execute("SELECT payload, staff_id FROM achievements WHERE request_id = ?", [requestId]);
+      if (!duplicates[0]) throw error;
+      if (duplicates[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
+      return { ok: true, achievement: parseJson(duplicates[0].payload), duplicate: true };
+    } finally {
+      connection.release();
+    }
+    await audit(actor, "achievement.create", "achievement", record.id, "Pengajuan pencapaian dibuat.");
+    return { ok: true, achievement: record };
+  }
+  if (action === "reviewAchievement") return reviewAchievement(actor, data);
+  if (action === "deleteAchievement") return deleteStaffFeedback(actor, data, "achievements", "Pencapaian", "achievement.delete");
   if (action === "getEvaluations") {
     throw apiError("Fitur Penilaian Staf sudah dinonaktifkan.", 404);
     /* Riwayat tabel evaluations dipertahankan untuk keamanan data lama, tetapi
@@ -1734,7 +1831,9 @@ async function handleAction(body) {
         mediaIdFromUrl(item.photo) === id && (item.userId === actor.id || actor.role === "KOOR KP" && item.division === actor.division));
       const permit = (await getRows("permits")).some(item =>
         mediaIdFromUrl(item.photo) === id && (item.userId === actor.id || actor.role === "KOOR KP" && item.sessionCreatorId === actor.id));
-      if (!attendance && !permit) throw apiError("Akses foto ditolak.", 403);
+      const achievement = (await getRows("achievements")).some(item =>
+        Array.isArray(item.photos) && item.photos.some(photo => mediaIdFromUrl(photo) === id) && item.staffId === actor.id);
+      if (!attendance && !permit && !achievement) throw apiError("Akses foto ditolak.", 403);
     }
     return { ok: true, dataUrl: `data:${media.mime_type};base64,${Buffer.from(media.content).toString("base64")}` };
   }
@@ -2066,8 +2165,23 @@ async function ensureInitialAdmin() {
   console.info("Akun awal HRD001 dibuat. Ganti password setelah login pertama.");
 }
 
+async function ensureAchievementsTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS achievements (
+    id VARCHAR(64) PRIMARY KEY,
+    request_id VARCHAR(64) NULL UNIQUE,
+    staff_id VARCHAR(64) NULL,
+    status VARCHAR(20) NULL,
+    payload JSON NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+      ON UPDATE CURRENT_TIMESTAMP(3),
+    INDEX idx_achievements_owner (staff_id),
+    INDEX idx_achievements_status (status)
+  ) ENGINE=InnoDB`);
+}
+
 async function start() {
   await pool.query("SELECT 1");
+  await ensureAchievementsTable();
   await ensureInitialAdmin();
   app.listen(PORT, "0.0.0.0", () => console.info(`NEV Absenku berjalan pada port ${PORT}`));
 }
