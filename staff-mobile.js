@@ -157,10 +157,10 @@
   if(moreDialog){closeMoreDialog();return;}
   const itemsByRole={
    STAF:[
-    {page:"staf-aspirasi",label:"Aspirasi",desc:"Sampaikan ide dan masukan",icon:"fa-lightbulb",tone:"blue"},
-    {page:"staf-complaints",label:"Pengaduan",desc:"Kirim pengaduan pribadi",icon:"fa-comment-dots",tone:"slate"},
-    {page:"staff-evaluation",label:"Evaluasi",desc:"Lihat hasil evaluasi staf",icon:"fa-chart-line",tone:"purple"},
-    {page:"documents",label:"Dokumen",desc:"Buka pusat dokumen",icon:"fa-folder-open",tone:"orange"}
+    {page:"staf-aspirasi",label:"Aspirasi Saya",desc:"Sampaikan ide dan masukan ke HRD",icon:"fa-lightbulb",tone:"blue"},
+    {page:"staf-complaints",label:"Pengaduan Saya",desc:"Kirim pengaduan pribadi ke HRD",icon:"fa-comment-dots",tone:"slate"},
+    {page:"documents",label:"Pusat Dokumen",desc:"AD/ART, SOP, dan peraturan resmi",icon:"fa-folder-open",tone:"purple"},
+    {page:"settings",label:"Pengaturan",desc:"Informasi sistem & keamanan akun",icon:"fa-gear",tone:"orange"}
    ],
    HRD:[
     {page:"hrd-qr",label:"Buat QR",desc:"Mulai sesi absensi",icon:"fa-qrcode",tone:"red"},
@@ -182,7 +182,7 @@
   const items=itemsByRole[currentUser.role]||[];
   moreDialog=document.createElement("div");
   moreDialog.className="staff-more-overlay";
-  moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Apps</h2><p>Fitur tambahan akun STAF</p></div><button type="button" class="staff-more-close" aria-label="Tutup menu Apps"><i class="fa-solid fa-xmark"></i></button></header><div class="staff-more-grid"></div></section>';
+  moreDialog.innerHTML='<section class="staff-more-sheet" role="dialog" aria-modal="true" aria-labelledby="staffMoreTitle"><header><div><h2 id="staffMoreTitle">Menu Lainnya</h2><p>'+esc("Fitur tambahan akun "+currentUser.role)+'</p></div><button type="button" class="staff-more-close" aria-label="Tutup menu Lainnya"><i class="fa-solid fa-xmark"></i></button></header><div class="staff-more-grid"></div></section>';
   const grid=moreDialog.querySelector(".staff-more-grid");
   items.forEach(item=>{
    const button=document.createElement("button");

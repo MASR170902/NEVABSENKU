@@ -1419,7 +1419,7 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
   <link rel="stylesheet" href="mobile-navigation.css?v=7">
 <link rel="stylesheet" href="prototype-ui.css?v=2">
 <link rel="stylesheet" href="admin-dashboard.css?v=1">
-<link rel="stylesheet" href="staff-mobile.css?v=12">
+<link rel="stylesheet" href="staff-mobile.css?v=13">
 <link rel="stylesheet" href="staff-evaluation.css?v=1">
   <link rel="stylesheet" href="complaints.css?v=1">
   <link rel="stylesheet" href="achievements.css?v=1">
@@ -1806,8 +1806,8 @@ APP
         <button type="button" class="staff-mobile-feature" onclick="showPage('documents')"><span class="feature-icon feature-purple"><i class="fa-solid fa-book-open"></i></span><b>AD/ART</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('staf-permit')"><span class="feature-icon feature-red"><i class="fa-solid fa-briefcase-medical"></i></span><b>Perizinan</b></button>
         <button type="button" class="staff-mobile-feature" onclick="showPage('my-warning')"><span class="feature-icon feature-orange"><i class="fa-solid fa-triangle-exclamation"></i></span><b>Surat Peringatan</b></button>
-        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-achievements')"><span class="feature-icon feature-green"><i class="fa-solid fa-trophy"></i></span><b>NEV Achievements</b><small>Input pencapaian</small></button>
-        <button type="button" class="staff-mobile-feature" onclick="staffOpenMore()"><span class="feature-icon feature-slate"><i class="fa-solid fa-grip"></i></span><b>Lainnya</b><small>Fitur tambahan</small></button>
+        <button type="button" class="staff-mobile-feature" onclick="showPage('staf-achievements')"><span class="feature-icon feature-green"><i class="fa-solid fa-trophy"></i></span><b>NEV Achievements</b></button>
+        <button type="button" class="staff-mobile-feature" onclick="staffOpenMore()"><span class="feature-icon feature-slate"><i class="fa-solid fa-grip"></i></span><b>Lainnya</b></button>
         
       </div>
     </section>
@@ -5083,7 +5083,7 @@ function showPage(page){
     if(!currentUser) return;
 
     const allowed = {
-        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-achievements", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "staff-evaluation", "documents", "staf-profile", "settings"],
+        "STAF":["staf-dashboard", "staf-scan", "staf-calendar", "staf-history", "staf-achievements", "staf-permit", "my-warning", "staf-aspirasi", "staf-complaints", "documents", "staf-profile", "settings"],
         "HRD":["hrd-dashboard", "hrd-qr", "staff-recap", "hrd-permit", "hrd-warning", "hrd-location", "hrd-complaints", "hrd-aspirasi", "hrd-achievements", "users", "documents", "settings"],
         "KOOR KP":["koor-dashboard", "koor-qr", "koor-attendance", "staff-recap", "koor-permit", "users", "my-warning", "settings"]
     };
@@ -8887,14 +8887,14 @@ function consumePendingAttendance(){
 </script>
 
 <!-- Navigasi mobile berdasarkan role; hanya memanggil rute yang lolos validasi showPage(). -->
-<script src="responsive-navigation.js?v=8"></script>
+<script src="responsive-navigation.js?v=9"></script>
 
 <!-- File tambahan: fitur lokasi (geofencing) & selfie capture -->
 <script src="geo-selfie.js?v=4"></script>
 
 <!-- Adapter dashboard/profil STAF harus tersedia sebelum cloud-sync.js
      memulihkan sesi tersimpan dan langsung merender dashboard. -->
-<script src="staff-mobile.js?v=8"></script>
+<script src="staff-mobile.js?v=9"></script>
 
 <!-- Modul Evaluasi Staf yang sudah tersedia; hanya dihubungkan ke rute STAF. -->
 <script src="staff-evaluation.js?v=1"></script>
