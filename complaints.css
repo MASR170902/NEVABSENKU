@@ -51,3 +51,69 @@
  .complaint-action-row{flex-direction:column}
  .complaint-action-row .btn{width:100%}
 }
+
+/* Unified HRD Review / Verification / Follow-up Modal System */
+.modal-box.hrd-review-dialog{max-width:740px;width:100%;max-height:90dvh;display:flex;flex-direction:column;overflow:hidden;border-radius:18px;background:#fff;box-shadow:0 24px 64px rgba(15,23,42,.24)}
+.modal-box.hrd-review-dialog>.modal-header{flex:0 0 auto;padding:18px 22px;background:#fff;border-bottom:1px solid #e5e9f0;gap:12px}
+.modal-box.hrd-review-dialog>.modal-header h3{margin:0;font-size:17px;font-weight:800;color:#0f172a;line-height:1.3}
+.hrd-modal-subtitle{margin:3px 0 0;font-size:12px;color:#64748b;line-height:1.4}
+.modal-box.hrd-review-dialog>.modal-header .modal-close{flex:0 0 36px;width:36px;height:36px;border-radius:999px;background:#f1f5f9;color:#334155;cursor:pointer;display:grid;place-items:center;transition:background .15s ease,color .15s ease}
+.modal-box.hrd-review-dialog>.modal-header .modal-close:hover{background:#e2e8f0;color:#0f172a}
+.modal-box.hrd-review-dialog>.modal-body{flex:1 1 auto;overflow-y:auto;padding:18px 22px;background:#f8fafc;display:grid;gap:14px;align-content:start}
+.modal-box.hrd-review-dialog>.modal-footer{flex:0 0 auto;padding:14px 22px;background:#fff;border-top:1px solid #e5e9f0;display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+
+.hrd-review-section{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;display:grid;gap:12px;min-width:0;box-shadow:0 1px 3px rgba(15,23,42,.03)}
+.hrd-review-section.is-action{border-color:#f2c3c6;background:#fffdfd}
+.hrd-section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid #edf1f6;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#1e293b}
+.hrd-section-title-main{display:inline-flex;align-items:center;gap:8px}
+.hrd-section-title-main i{color:#64748b;font-size:13px}
+.hrd-review-section.is-action .hrd-section-title-main i{color:#b80710}
+.hrd-section-step{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:7px;background:#eef2f7;color:#334155;font-size:11px;font-weight:800;flex:0 0 22px}
+.hrd-review-section.is-action .hrd-section-step{background:#fdecee;color:#b80710}
+
+.hrd-field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hrd-field{padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #edf1f6;display:grid;gap:4px;min-width:0;align-content:start}
+.hrd-field.is-full{grid-column:1/-1}
+.hrd-field-label{font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#64748b;line-height:1.3}
+.hrd-field-value{font-size:13.5px;font-weight:600;color:#0f172a;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
+.hrd-field-value.is-text{font-weight:450;white-space:pre-wrap;line-height:1.65;color:#1e293b}
+.hrd-field-value.is-muted{color:#94a3b8;font-weight:500}
+.hrd-field-value .badge{width:fit-content}
+
+.hrd-attach-list{display:grid;gap:10px}
+.hrd-attach-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;min-width:0}
+.hrd-attach-thumb{flex:0 0 56px;width:56px;height:56px;border-radius:10px;border:1px solid #dce2ea;background:#fff;padding:0;overflow:hidden;cursor:pointer;display:grid;place-items:center;color:#475569}
+.hrd-attach-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.hrd-attach-thumb.is-pdf{background:#fff2f2;border-color:#f4c7ca;color:#b80710;font-size:22px;cursor:default}
+.hrd-attach-thumb.is-link{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;font-size:20px;cursor:default}
+.hrd-attach-info{flex:1;min-width:0;display:grid;gap:3px}
+.hrd-attach-name{font-size:13px;font-weight:700;color:#0f172a;overflow-wrap:anywhere;line-height:1.35}
+.hrd-attach-meta{font-size:11.5px;color:#64748b;line-height:1.35;overflow-wrap:anywhere}
+.hrd-attach-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap}
+.hrd-attach-actions .btn{padding:6px 11px;font-size:12px;min-height:34px;white-space:nowrap}
+.hrd-attach-empty{padding:12px 14px;border:1px dashed #d5dce6;border-radius:10px;background:#f8fafc;color:#64748b;font-size:12.5px}
+
+.hrd-form-stack{display:grid;gap:12px}
+.hrd-form-stack label{display:grid;gap:6px;font-size:12px;font-weight:700;color:#334155}
+.hrd-form-stack textarea{min-height:96px;resize:vertical;line-height:1.55}
+.hrd-review-note{padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.5;display:flex;align-items:flex-start;gap:8px}
+.hrd-review-note i{color:#64748b;margin-top:2px}
+
+.hrd-qa-list{display:grid;gap:10px}
+.hrd-qa-item{padding:12px 14px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;display:grid;gap:8px;min-width:0}
+.hrd-qa-header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hrd-qa-q{display:flex;align-items:flex-start;gap:8px;font-size:13px;font-weight:700;color:#1e293b;line-height:1.45;min-width:0;flex:1}
+.hrd-qa-num{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border-radius:6px;background:#e2e8f0;color:#1e293b;font-size:11px;font-weight:800;flex:0 0 auto}
+.hrd-qa-type{font-size:10.5px;font-weight:700;color:#64748b;background:#fff;border:1px solid #e2e8f0;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.hrd-qa-a{padding:9px 11px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;font-size:13px;color:#0f172a;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.hrd-qa-a-label{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#64748b;margin-bottom:3px;display:block}
+
+@media(max-width:640px){
+ .modal-box.hrd-review-dialog{max-height:94dvh;border-radius:18px 18px 0 0}
+ .modal-box.hrd-review-dialog>.modal-header,.modal-box.hrd-review-dialog>.modal-body,.modal-box.hrd-review-dialog>.modal-footer{padding-left:15px;padding-right:15px}
+ .hrd-review-section{padding:13px}
+ .hrd-field-grid{grid-template-columns:minmax(0,1fr)}
+ .hrd-attach-item{flex-wrap:wrap;align-items:flex-start}
+ .hrd-attach-actions{width:100%;justify-content:flex-end}
+ .modal-box.hrd-review-dialog>.modal-footer .btn{flex:1 1 auto;white-space:nowrap;padding:10px 12px;font-size:12.5px}
+}

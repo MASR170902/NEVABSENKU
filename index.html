@@ -1422,9 +1422,9 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 <link rel="stylesheet" href="admin-dashboard.css?v=1" media="print" data-nev-async-css="1">
 <link rel="stylesheet" href="staff-mobile.css?v=13" media="print" data-nev-async-css="1">
 <link rel="stylesheet" href="staff-evaluation.css?v=1" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="complaints.css?v=3" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="achievements.css?v=2" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="evaluations.css?v=2" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="complaints.css?v=4" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="achievements.css?v=3" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="evaluations.css?v=3" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="documents.css?v=1" media="print" data-nev-async-css="1">
 <script>
 document.querySelectorAll("link[data-nev-async-css]").forEach(function(link){
@@ -4463,13 +4463,15 @@ APP
                             <div><h3>Daftar Evaluasi &amp; Jawaban Staf</h3><p>Simpan hasil ke Excel/CSV atau hapus evaluasi agar database tetap lega.</p></div>
                             <button type="button" class="btn btn-secondary" onclick="loadHrdEvaluations()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
                         </div>
-                        <div class="complaint-filter">
-                            <label for="hrdEvalStatusFilter">Filter status</label>
-                            <select id="hrdEvalStatusFilter" class="form-control" onchange="renderHrdEvaluations()">
-                                <option value="all">Semua</option>
-                                <option value="active">Aktif</option>
-                                <option value="closed">Ditutup</option>
-                            </select>
+                        <div class="eval-q-filter-bar">
+                            <div class="complaint-filter">
+                                <label for="hrdEvalStatusFilter">Filter status</label>
+                                <select id="hrdEvalStatusFilter" class="form-control" onchange="renderHrdEvaluations()">
+                                    <option value="all">Semua</option>
+                                    <option value="active">Aktif</option>
+                                    <option value="closed">Ditutup</option>
+                                </select>
+                            </div>
                         </div>
                         <div id="hrdEvalFormList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat daftar evaluasi…</div></div>
                     </section>
@@ -9351,10 +9353,10 @@ function consumePendingAttendance(){
 <script defer src="notifications.js?v=3"></script>
 <script defer src="priority-suite.js?v=1"></script>
 <script defer src="documents.js?v=1"></script>
-<script defer src="complaints.js?v=5"></script>
-<script defer src="aspirations.js?v=4"></script>
-<script defer src="achievements.js?v=4"></script>
-<script defer src="evaluations.js?v=2"></script>
+<script defer src="complaints.js?v=6"></script>
+<script defer src="aspirations.js?v=5"></script>
+<script defer src="achievements.js?v=5"></script>
+<script defer src="evaluations.js?v=3"></script>
 
 </body>
 </html>

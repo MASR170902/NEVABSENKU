@@ -247,6 +247,104 @@
   }
  };
 
+ function questionTypeLabel(type){
+  if(type==="scale")return "Skala 1–5";
+  if(type==="choice")return "Pilihan Ganda";
+  return "Isian / Esai";
+ }
+ function closeHrdEvalReviewModal(){
+  const modal=$("hrdEvalReviewModal");
+  if(modal)modal.classList.remove("show");
+ }
+ function openHrdEvalReviewModal(form,resp){
+  let modal=$("hrdEvalReviewModal");
+  if(!modal){
+   modal=document.createElement("div");
+   modal.id="hrdEvalReviewModal";
+   modal.className="modal";
+   modal.innerHTML=
+    '<div class="modal-box hrd-review-dialog" role="dialog" aria-modal="true" aria-labelledby="hrdEvalReviewTitle">'+
+     '<div class="modal-header"><div><h3 id="hrdEvalReviewTitle">Review Evaluasi Staf</h3><p class="hrd-modal-subtitle">Detail lengkap jawaban kuesioner evaluasi yang dikirimkan staf.</p></div><button type="button" class="modal-close" id="hrdEvalModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>'+
+     '<div class="modal-body" id="hrdEvalModalBody"></div>'+
+     '<div class="modal-footer"><button type="button" class="btn btn-danger" id="hrdEvalModalDelete" style="margin-right:auto;"><i class="fa-solid fa-trash"></i> Hapus Jawaban</button><button type="button" class="btn btn-outline" id="hrdEvalModalCancel">Tutup</button></div>'+
+    '</div>';
+   document.body.appendChild(modal);
+   $("hrdEvalModalClose").addEventListener("click",closeHrdEvalReviewModal);
+   $("hrdEvalModalCancel").addEventListener("click",closeHrdEvalReviewModal);
+   modal.addEventListener("click",e=>{if(e.target===modal)closeHrdEvalReviewModal();});
+   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal.classList.contains("show"))closeHrdEvalReviewModal();});
+  }
+  const formQuestions=Array.isArray(form.questions)?form.questions:[];
+  const respAnswers=Array.isArray(resp.answers)?resp.answers:[];
+  const usedIds=new Set();
+  const qaItems=[];
+  formQuestions.forEach((q,idx)=>{
+   const ans=respAnswers.find(a=>a.questionId===q.id);
+   if(ans)usedIds.add(ans.questionId);
+   qaItems.push({
+    num:idx+1,
+    label:q.label||ans?.label||("Pertanyaan #"+(idx+1)),
+    type:q.type||ans?.type||"text",
+    value:ans?formatAnswerDisplay(ans,form):"-"
+   });
+  });
+  respAnswers.forEach(ans=>{
+   if(usedIds.has(ans.questionId))return;
+   qaItems.push({
+    num:qaItems.length+1,
+    label:ans.label||("Pertanyaan #"+(qaItems.length+1)),
+    type:ans.type||"text",
+    value:formatAnswerDisplay(ans,form)
+   });
+  });
+  const formStatusLabel=form.status==="active"?"Kuesioner Aktif":"Kuesioner Ditutup";
+  $("hrdEvalModalBody").innerHTML=
+   '<section class="hrd-review-section">'+
+    '<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">1</span> Informasi Staf</span><span class="eval-q-status done">Sudah Diisi</span></div>'+
+    '<div class="hrd-field-grid">'+
+     '<div class="hrd-field"><span class="hrd-field-label">Nama Staf</span><span class="hrd-field-value">'+esc(resp.staffName||"-")+'</span></div>'+
+     '<div class="hrd-field"><span class="hrd-field-label">NIM / Username</span><span class="hrd-field-value">'+esc(resp.staffUsername||"-")+'</span></div>'+
+     '<div class="hrd-field"><span class="hrd-field-label">Kelompok Peminatan / Divisi</span><span class="hrd-field-value">'+esc(resp.division||"-")+'</span></div>'+
+     '<div class="hrd-field"><span class="hrd-field-label">Tanggal Pengisian</span><span class="hrd-field-value">'+esc(fmtDate(resp.submittedAt))+'</span></div>'+
+     '<div class="hrd-field is-full"><span class="hrd-field-label">Periode / Judul Evaluasi</span><span class="hrd-field-value">'+esc(form.title||"-")+'</span></div>'+
+     (form.description?'<div class="hrd-field is-full"><span class="hrd-field-label">Deskripsi / Instruksi Evaluasi</span><span class="hrd-field-value is-text">'+esc(form.description)+'</span></div>':'')+
+    '</div>'+
+   '</section>'+
+   '<section class="hrd-review-section">'+
+    '<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">2</span> Detail Evaluasi</span><span class="complaint-category">'+qaItems.length+' Aspek</span></div>'+
+    '<div class="hrd-qa-list">'+
+     (qaItems.length?qaItems.map(item=>
+      '<div class="hrd-qa-item">'+
+       '<div class="hrd-qa-header"><div class="hrd-qa-q"><span class="hrd-qa-num">#'+item.num+'</span><span>'+esc(item.label)+'</span></div><span class="hrd-qa-type">'+esc(questionTypeLabel(item.type))+'</span></div>'+
+       '<div class="hrd-qa-a"><span class="hrd-qa-a-label">Jawaban Staf</span>'+esc(item.value)+'</div>'+
+      '</div>'
+     ).join(""):'<div class="hrd-attach-empty">Tidak ada jawaban yang tersimpan pada respons ini.</div>')+
+    '</div>'+
+   '</section>'+
+   '<section class="hrd-review-section is-action">'+
+    '<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">3</span> Status Evaluasi &amp; Tindak Lanjut HRD</span></div>'+
+    '<div class="hrd-field-grid">'+
+     '<div class="hrd-field"><span class="hrd-field-label">Status Pengisian Staf</span><span class="hrd-field-value"><span class="eval-q-status done">Sudah Diisi</span></span></div>'+
+     '<div class="hrd-field"><span class="hrd-field-label">Status Kuesioner</span><span class="hrd-field-value"><span class="eval-q-status '+(form.status==="active"?"active":"closed")+'">'+esc(formStatusLabel)+'</span></span></div>'+
+    '</div>'+
+    '<div class="hrd-review-note"><i class="fa-solid fa-circle-info"></i><span>Kuesioner ini menyimpan jawaban staf tanpa kolom skor/catatan penilaian HRD terpisah. Gunakan tombol <strong>Simpan Data</strong> pada kartu evaluasi untuk mengunduh rekap Excel/CSV.</span></div>'+
+   '</section>';
+  $("hrdEvalModalDelete").onclick=async()=>{
+   if(!confirm('Hapus jawaban evaluasi dari "'+(resp.staffName||"staf")+'"?'))return;
+   const btn=$("hrdEvalModalDelete");
+   btn.disabled=true;
+   try{
+    const res=await cloudPost("deleteEvaluationResponse",{responseId:resp.id},1);
+    if(!res?.ok)throw new Error(res?.error||"Jawaban gagal dihapus.");
+    closeHrdEvalReviewModal();
+    toast("Jawaban staf berhasil dihapus.","success");
+    await loadHrdEvaluations();
+   }catch(e){toast("Gagal menghapus jawaban: "+friendlyCloudError(e),"error");}finally{btn.disabled=false;}
+  };
+  modal.classList.add("show");
+  const modalBody=$("hrdEvalModalBody");if(modalBody)modalBody.scrollTop=0;
+ }
+
  window.renderHrdEvaluations=function(){
   const box=$("hrdEvalFormList");if(!box)return;
   const filter=$("hrdEvalStatusFilter")?.value||"all";
@@ -258,16 +356,31 @@
    const targetUsers=hrdStaff.filter(u=>!form.targetDivision||form.targetDivision==="ALL"||u.division===form.targetDivision);
    const pendingUsers=targetUsers.filter(u=>!respondedIds.has(u.id));
    const active=form.status==="active";
+   const qTotal=Array.isArray(form.questions)?form.questions.length:0;
    return '<article class="eval-q-card" data-form-id="'+esc(form.id)+'">'+
-    '<div class="eval-q-card-head"><div><div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+(form.questions?.length||0)+' Pertanyaan</span><span class="complaint-category">'+responses.length+' / '+targetUsers.length+' Terisi</span></div><h4 class="eval-q-card-title">'+esc(form.title)+'</h4><span class="eval-q-card-meta">Dibuat '+esc(fmtDate(form.createdAt))+' oleh '+esc(form.creatorName||"HRD")+'</span></div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
+    '<div class="eval-q-card-head"><div><div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+qTotal+' Pertanyaan</span><span class="complaint-category">'+responses.length+' / '+targetUsers.length+' Terisi</span></div><h4 class="eval-q-card-title">'+esc(form.title)+'</h4><span class="eval-q-card-meta">Dibuat '+esc(fmtDate(form.createdAt))+' oleh '+esc(form.creatorName||"HRD")+'</span></div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
     (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
     '<div class="eval-q-actions"><button type="button" class="btn btn-secondary eval-btn-toggle"><i class="fa-solid '+(active?"fa-lock":"fa-lock-open")+'"></i> '+(active?"Tutup Kuesioner":"Aktifkan Kembali")+'</button><button type="button" class="btn btn-primary eval-btn-export"><i class="fa-solid fa-file-excel"></i> Simpan Data</button><button type="button" class="btn btn-danger eval-btn-delete"><i class="fa-solid fa-trash"></i> Hapus Evaluasi</button></div>'+
     renderHrdQuestionCharts(form)+
     (pendingUsers.length?'<div class="eval-q-missing-box"><strong>Belum mengisi ('+pendingUsers.length+'):</strong> '+pendingUsers.map(u=>esc(u.name)).join(", ")+'</div>':'')+
-    '<div class="eval-q-responses">'+(responses.length?responses.map(resp=>
-     '<div class="eval-q-resp-card" data-resp-id="'+esc(resp.id)+'"><div class="eval-q-resp-head"><div><strong>'+esc(resp.staffName||"-")+'</strong><small>'+esc(resp.staffUsername||"-")+' · '+esc(resp.division||"-")+' · '+esc(fmtDate(resp.submittedAt))+'</small></div><button type="button" class="eval-q-remove eval-resp-delete"><i class="fa-solid fa-trash"></i> Hapus Jawaban</button></div>'+
-     '<div class="eval-q-answer-list">'+(resp.answers||[]).map(ans=>'<div class="eval-q-answer-item"><b>'+esc(ans.label)+'</b><span>'+esc(formatAnswerDisplay(ans,form))+'</span></div>').join("")+'</div></div>'
-    ).join(""):'<div class="complaint-awaiting">Belum ada staf yang mengisi kuesioner ini.</div>')+'</div></article>';
+    '<div class="eval-q-resp-section"><div class="eval-q-resp-section-head"><h5>Daftar Jawaban Staf ('+responses.length+')</h5><span style="font-size:12px;color:#64748b;">Klik <strong>Review</strong> untuk melihat setiap pertanyaan &amp; jawaban secara terpisah.</span></div>'+
+    (responses.length
+     ?'<div class="table-wrapper"><table class="data-table eval-q-resp-table"><thead><tr><th style="width:42px;">No</th><th>Nama Staf</th><th>NIM</th><th>Divisi</th><th>Tgl. Pengisian</th><th>Terisi</th><th style="width:136px;">Aksi</th></tr></thead><tbody>'+
+      responses.map((resp,idx)=>{
+       const ansCount=Array.isArray(resp.answers)?resp.answers.filter(a=>a.value!==null&&a.value!==undefined&&a.value!=="").length:0;
+       return '<tr data-resp-id="'+esc(resp.id)+'">'+
+        '<td>'+(idx+1)+'</td>'+
+        '<td><strong>'+esc(resp.staffName||"-")+'</strong></td>'+
+        '<td>'+esc(resp.staffUsername||"-")+'</td>'+
+        '<td>'+esc(resp.division||"-")+'</td>'+
+        '<td>'+esc(fmtDate(resp.submittedAt))+'</td>'+
+        '<td style="white-space:nowrap;">'+ansCount+' / '+(qTotal||ansCount)+'</td>'+
+        '<td><div class="row-actions"><button type="button" class="btn btn-outline eval-resp-review" style="padding:6px 10px;font-size:12px;"><i class="fa-solid fa-eye"></i> Review</button><button type="button" class="btn btn-danger eval-resp-delete" style="padding:6px 9px;" aria-label="Hapus jawaban staf"><i class="fa-solid fa-trash"></i></button></div></td>'+
+       '</tr>';
+      }).join("")+
+      '</tbody></table></div>'
+     :'<div class="complaint-awaiting">Belum ada staf yang mengisi kuesioner ini.</div>')+
+    '</div></article>';
   }).join("");
 
   box.querySelectorAll(".eval-btn-toggle").forEach(btn=>btn.addEventListener("click",async()=>{
@@ -295,8 +408,14 @@
     await loadHrdEvaluations();
    }catch(e){toast("Gagal menghapus evaluasi: "+friendlyCloudError(e),"error");}finally{if(btn.isConnected)btn.disabled=false;}
   }));
+  box.querySelectorAll(".eval-resp-review").forEach(btn=>btn.addEventListener("click",()=>{
+   const card=btn.closest(".eval-q-card"),row=btn.closest("tr");
+   const form=hrdForms.find(f=>f.id===card?.dataset.formId);
+   const resp=(form?.responses||[]).find(r=>r.id===row?.dataset.respId);
+   if(form&&resp)openHrdEvalReviewModal(form,resp);
+  }));
   box.querySelectorAll(".eval-resp-delete").forEach(btn=>btn.addEventListener("click",async()=>{
-   const respId=btn.closest(".eval-q-resp-card")?.dataset.respId;if(!respId||!confirm("Hapus jawaban staf ini?"))return;
+   const respId=btn.closest("tr")?.dataset.respId;if(!respId||!confirm("Hapus jawaban staf ini?"))return;
    btn.disabled=true;
    try{
     const res=await cloudPost("deleteEvaluationResponse",{responseId:respId},1);

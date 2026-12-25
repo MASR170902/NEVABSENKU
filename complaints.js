@@ -294,38 +294,82 @@
     }
   }
 
+  const fieldCard = (label, value, extraCls = "", rawHtml = false) => {
+    const empty = value === null || value === undefined || String(value).trim() === "";
+    const content = rawHtml ? value : (empty ? "-" : escapeHtml(value));
+    return `<div class="hrd-field${extraCls ? " " + extraCls : ""}"><span class="hrd-field-label">${escapeHtml(label)}</span><span class="hrd-field-value${empty && !rawHtml ? " is-muted" : ""}">${content}</span></div>`;
+  };
+  function renderModalAttachments(item) {
+    const photos = Array.isArray(item.photos) ? item.photos : [];
+    if (!photos.length) return `<div class="hrd-attach-empty">Tidak ada lampiran foto yang diunggah pelapor.</div>`;
+    const base = `pengaduan-${safeSlug(item.subject)}`;
+    return `<div class="hrd-attach-list">${photos.map((photo, index) =>
+      `<div class="hrd-attach-item">` +
+        `<button type="button" class="hrd-attach-thumb" data-lightbox-photo="${escapeHtml(photo)}" data-lightbox-title="${escapeHtml(item.subject || "Bukti Pengaduan")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto ${index + 1}`)}" aria-label="Perbesar foto bukti ${index + 1}">` +
+          `<img data-proof-photo="${escapeHtml(photo)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti pengaduan ${index + 1}">` +
+        `</button>` +
+        `<div class="hrd-attach-info"><span class="hrd-attach-name">${escapeHtml(`Foto Bukti #${index + 1} (${base}-${index + 1})`)}</span><span class="hrd-attach-meta">Gambar Bukti Pengaduan • Klik pratinjau untuk memperbesar</span></div>` +
+        `<div class="hrd-attach-actions"><button type="button" class="btn btn-outline" data-dl-photo="${escapeHtml(photo)}" data-dl-name="${escapeHtml(`${base}-${index + 1}`)}"><i class="fa-solid fa-download"></i> Unduh</button></div>` +
+      `</div>`
+    ).join("")}</div>`;
+  }
+
   function openHrdComplaintModal(item) {
     let modal = $("hrdComplaintReviewModal");
     if (!modal) {
       modal = document.createElement("div");
       modal.id = "hrdComplaintReviewModal";
       modal.className = "modal";
-      modal.innerHTML = '<div class="modal-box" style="max-width:600px;"><div class="modal-header"><h3>Tindak Lanjut Pengaduan</h3><button type="button" class="modal-close" id="hrdComplaintModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdComplaintModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdComplaintModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdComplaintModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div></div>';
+      modal.innerHTML =
+        '<div class="modal-box hrd-review-dialog" role="dialog" aria-modal="true" aria-labelledby="hrdCmpModalTitle">' +
+          '<div class="modal-header"><div><h3 id="hrdCmpModalTitle">Tindak Lanjut Pengaduan</h3><p class="hrd-modal-subtitle">Informasi pelapor, detail pengaduan, lampiran, dan tanggapan HRD dipisahkan per bagian.</p></div><button type="button" class="modal-close" id="hrdComplaintModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>' +
+          '<div class="modal-body" id="hrdComplaintModalBody"></div>' +
+          '<div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdComplaintModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdComplaintModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan Tindak Lanjut</button></div>' +
+        '</div>';
       document.body.appendChild(modal);
       const close = () => modal.classList.remove("show");
       $("hrdComplaintModalClose").addEventListener("click", close);
       $("hrdComplaintModalCancel").addEventListener("click", close);
       modal.addEventListener("click", e => { if (e.target === modal) close(); });
+      document.addEventListener("keydown", e => { if (e.key === "Escape" && modal.classList.contains("show")) close(); });
     }
     const options = ["Menunggu", "Diproses", "Selesai", "Ditolak"]
       .map(opt => `<option value="${opt}"${item.status === opt ? " selected" : ""}>${opt}</option>`).join("");
+    const photoCount = Array.isArray(item.photos) ? item.photos.length : 0;
     const bodyEl = $("hrdComplaintModalBody");
     bodyEl.innerHTML =
-      `<div class="complaint-detail-box">` +
-        `<div class="complaint-meta">${escapeHtml(item.staffName)} (${escapeHtml(item.staffUsername)}) &bull; ${escapeHtml(item.division || "-")} &bull; ${escapeHtml(formatDate(item.submittedAt))}</div>` +
-        `<h4 style="margin:6px 0 4px;">${escapeHtml(item.subject)}</h4>` +
-        `<div style="margin-bottom:8px;">${statusBadge(item.status)} <span class="badge">${escapeHtml(item.category || "Umum")}</span></div>` +
-        `<p class="complaint-body">${escapeHtml(item.message)}</p>` +
-        renderPhotoGalleryHtml(item) +
-      `</div>` +
-      `<div class="complaint-review">` +
-        `<label>Status penanganan<select id="hrdComplaintModalStatus" class="form-control">${options}</select></label>` +
-        `<label>Tanggapan untuk staf<textarea id="hrdComplaintModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis tindak lanjut atau tanggapan HRD…">${escapeHtml(item.response || "")}</textarea></label>` +
-      `</div>`;
+      `<section class="hrd-review-section">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">A</span> Informasi Pelapor</span>${statusBadge(item.status)}</div>` +
+        `<div class="hrd-field-grid">` +
+          fieldCard("Nama Staf", item.staffName) +
+          fieldCard("NIM / Username", item.staffUsername) +
+          fieldCard("Kelompok Peminatan / Divisi", item.division) +
+          fieldCard("Kategori Pengaduan", item.category || "Umum") +
+          fieldCard("Tanggal & Waktu Pengaduan", formatDate(item.submittedAt), "is-full") +
+        `</div>` +
+      `</section>` +
+      `<section class="hrd-review-section">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">B</span> Detail Pengaduan</span></div>` +
+        `<div class="hrd-field"><span class="hrd-field-label">Judul Pengaduan</span><div class="hrd-field-value">${escapeHtml(item.subject || "-")}</div></div>` +
+        `<div class="hrd-field"><span class="hrd-field-label">Isi Pengaduan</span><div class="hrd-field-value is-text">${escapeHtml(item.message || "-")}</div></div>` +
+      `</section>` +
+      `<section class="hrd-review-section">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">C</span> Lampiran Pengaduan</span><span class="complaint-category">${photoCount} Lampiran</span></div>` +
+        renderModalAttachments(item) +
+      `</section>` +
+      `<section class="hrd-review-section is-action">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">D</span> Tindak Lanjut HRD</span></div>` +
+        `<div class="hrd-form-stack">` +
+          `<label for="hrdComplaintModalStatus">Status Penanganan<select id="hrdComplaintModalStatus" class="form-control">${options}</select></label>` +
+          `<label for="hrdComplaintModalResponse">Tanggapan / Respons HRD kepada Staf<textarea id="hrdComplaintModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis tindak lanjut atau tanggapan HRD…">${escapeHtml(item.response || "")}</textarea></label>` +
+        `</div>` +
+        (item.reviewedAt ? `<div class="hrd-review-note"><i class="fa-regular fa-clock"></i><span>Terakhir ditanggapi oleh <strong>${escapeHtml(item.reviewedByName || "HRD")}</strong> pada ${escapeHtml(formatDate(item.reviewedAt))}.</span></div>` : "") +
+      `</section>`;
     bindPhotos(bodyEl);
     const saveBtn = $("hrdComplaintModalSave");
     saveBtn.onclick = () => saveReview(item.id, $("hrdComplaintModalStatus").value, $("hrdComplaintModalResponse").value.trim(), saveBtn, modal);
     modal.classList.add("show");
+    bodyEl.scrollTop = 0;
   }
 
   function renderHrdComplaints(pageArg) {

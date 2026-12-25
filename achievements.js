@@ -396,39 +396,117 @@
     }
   }
 
+  const formatDateTime = value => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value || "-";
+    return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" }).format(date);
+  };
+  const fieldCard = (label, value, extraCls = "", rawHtml = false) => {
+    const empty = value === null || value === undefined || String(value).trim() === "";
+    const content = rawHtml ? value : (empty ? "-" : escapeHtml(value));
+    return `<div class="hrd-field${extraCls ? " " + extraCls : ""}"><span class="hrd-field-label">${escapeHtml(label)}</span><span class="hrd-field-value${empty && !rawHtml ? " is-muted" : ""}">${content}</span></div>`;
+  };
+  function renderModalAttachments(item) {
+    const base = `pencapaian-${safeSlug(item.title)}`;
+    const photos = Array.isArray(item.photos) ? item.photos : [];
+    const rows = [];
+    photos.forEach((photo, index) => {
+      const fileLabel = `Foto Bukti #${index + 1} (${base}-${index + 1})`;
+      rows.push(
+        `<div class="hrd-attach-item">` +
+          `<button type="button" class="hrd-attach-thumb" data-lightbox-photo="${escapeHtml(photo)}" data-lightbox-title="${escapeHtml(item.title || "Bukti Pencapaian")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto ${index + 1}`)}" aria-label="Perbesar foto bukti ${index + 1}">` +
+            `<img data-ach-photo="${escapeHtml(photo)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti pencapaian ${index + 1}">` +
+          `</button>` +
+          `<div class="hrd-attach-info"><span class="hrd-attach-name">${escapeHtml(fileLabel)}</span><span class="hrd-attach-meta">Gambar Bukti • Klik pratinjau untuk memperbesar</span></div>` +
+          `<div class="hrd-attach-actions"><button type="button" class="btn btn-outline" data-dl-photo="${escapeHtml(photo)}" data-dl-name="${escapeHtml(`${base}-${index + 1}`)}"><i class="fa-solid fa-download"></i> Unduh</button></div>` +
+        `</div>`
+      );
+    });
+    if (item.attachment?.mediaUrl) {
+      const kb = item.attachment.fileSize ? `${Math.max(1, Math.round(item.attachment.fileSize / 1024))} KB` : "PDF";
+      const fileName = item.attachment.fileName || `${base}.pdf`;
+      rows.push(
+        `<div class="hrd-attach-item">` +
+          `<div class="hrd-attach-thumb is-pdf" aria-hidden="true"><i class="fa-solid fa-file-pdf"></i></div>` +
+          `<div class="hrd-attach-info"><span class="hrd-attach-name">${escapeHtml(fileName)}</span><span class="hrd-attach-meta">Dokumen Sertifikat / Piagam • ${escapeHtml(kb)}</span></div>` +
+          `<div class="hrd-attach-actions"><button type="button" class="btn btn-outline btn-download-ach-doc" data-doc-id="${escapeHtml(item.id)}" data-doc-name="${escapeHtml(fileName)}"><i class="fa-solid fa-download"></i> Unduh PDF</button></div>` +
+        `</div>`
+      );
+    }
+    if (item.evidenceUrl && /^https:\/\//i.test(item.evidenceUrl)) {
+      rows.push(
+        `<div class="hrd-attach-item">` +
+          `<div class="hrd-attach-thumb is-link" aria-hidden="true"><i class="fa-solid fa-link"></i></div>` +
+          `<div class="hrd-attach-info"><span class="hrd-attach-name">${escapeHtml(item.evidenceUrl)}</span><span class="hrd-attach-meta">Tautan Bukti Eksternal (HTTPS)</span></div>` +
+          `<div class="hrd-attach-actions"><a class="btn btn-outline" href="${escapeHtml(item.evidenceUrl)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-arrow-up-right-from-square"></i> Buka</a></div>` +
+        `</div>`
+      );
+    }
+    return rows.length
+      ? `<div class="hrd-attach-list">${rows.join("")}</div>`
+      : `<div class="hrd-attach-empty">Tidak ada lampiran foto, dokumen, atau tautan yang diunggah staf.</div>`;
+  }
+
   function openHrdAchievementModal(item) {
     let modal = $("hrdAchievementReviewModal");
     if (!modal) {
       modal = document.createElement("div");
       modal.id = "hrdAchievementReviewModal";
       modal.className = "modal";
-      modal.innerHTML = '<div class="modal-box" style="max-width:640px;"><div class="modal-header"><h3>Verifikasi NEV Achievements</h3><button type="button" class="modal-close" id="hrdAchModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdAchModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdAchModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdAchModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan verifikasi</button></div></div>';
+      modal.innerHTML =
+        '<div class="modal-box hrd-review-dialog" role="dialog" aria-modal="true" aria-labelledby="hrdAchModalTitle">' +
+          '<div class="modal-header"><div><h3 id="hrdAchModalTitle">Verifikasi NEV Achievements</h3><p class="hrd-modal-subtitle">Periksa seluruh detail pengajuan, deskripsi, dan lampiran staf sebelum memverifikasi.</p></div><button type="button" class="modal-close" id="hrdAchModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div>' +
+          '<div class="modal-body" id="hrdAchModalBody"></div>' +
+          '<div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdAchModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdAchModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan Verifikasi</button></div>' +
+        '</div>';
       document.body.appendChild(modal);
       const close = () => modal.classList.remove("show");
       $("hrdAchModalClose").addEventListener("click", close);
       $("hrdAchModalCancel").addEventListener("click", close);
       modal.addEventListener("click", e => { if (e.target === modal) close(); });
+      document.addEventListener("keydown", e => { if (e.key === "Escape" && modal.classList.contains("show")) close(); });
     }
     const options = ["Menunggu", "Disetujui", "Perlu Perbaikan", "Ditolak"]
       .map(opt => `<option value="${opt}"${item.status === opt ? " selected" : ""}>${opt}</option>`).join("");
+    const totalAttach = (Array.isArray(item.photos) ? item.photos.length : 0) + (item.attachment?.mediaUrl ? 1 : 0) + (item.evidenceUrl && /^https:\/\//i.test(item.evidenceUrl) ? 1 : 0);
     const bodyEl = $("hrdAchModalBody");
     bodyEl.innerHTML =
-      `<div class="complaint-detail-box">` +
-        `<div class="complaint-meta">${escapeHtml(item.staffName)} (${escapeHtml(item.staffUsername)}) &bull; ${escapeHtml(item.division || "-")}</div>` +
-        `<h4 style="margin:6px 0 4px;">${escapeHtml(item.title)}</h4>` +
-        `<div class="complaint-meta" style="margin-bottom:8px;">${metaLine(item)}</div>` +
-        `<div style="margin-bottom:8px;">${statusBadge(item.status)}</div>` +
-        `<p class="complaint-body">${escapeHtml(item.description)}</p>` +
-        renderAttachmentsHtml(item) +
-      `</div>` +
-      `<div class="complaint-review">` +
-        `<label>Status verifikasi<select id="hrdAchModalStatus" class="form-control">${options}</select></label>` +
-        `<label>Catatan HRD<textarea id="hrdAchModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis catatan verifikasi untuk staf…">${escapeHtml(item.response || "")}</textarea></label>` +
-      `</div>`;
+      `<section class="hrd-review-section">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">A</span> Informasi Pengajuan</span>${statusBadge(item.status)}</div>` +
+        `<div class="hrd-field-grid">` +
+          fieldCard("Nama Staf", item.staffName) +
+          fieldCard("NIM / Username", item.staffUsername) +
+          fieldCard("Kelompok Peminatan / Divisi", item.division) +
+          fieldCard("Kategori Achievement", item.category) +
+          fieldCard("Nama Kegiatan / Prestasi", item.title, "is-full") +
+          fieldCard("Tingkat Prestasi", item.level) +
+          fieldCard("Peran Staf", item.role) +
+          fieldCard("Penyelenggara / Instansi", item.organizer) +
+          fieldCard("Tanggal Achievement", formatDate(item.achievementDate)) +
+          fieldCard("Tanggal Pengajuan", formatDateTime(item.submittedAt), "is-full") +
+        `</div>` +
+      `</section>` +
+      `<section class="hrd-review-section">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">B</span> Deskripsi Achievement</span></div>` +
+        `<div class="hrd-field"><span class="hrd-field-label">Keterangan / Deskripsi dari Staf</span><div class="hrd-field-value is-text">${escapeHtml(item.description || "-")}</div></div>` +
+      `</section>` +
+      `<section class="hrd-review-section">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">C</span> Lampiran Dokumen</span><span class="complaint-category">${totalAttach} Lampiran</span></div>` +
+        renderModalAttachments(item) +
+      `</section>` +
+      `<section class="hrd-review-section is-action">` +
+        `<div class="hrd-section-title"><span class="hrd-section-title-main"><span class="hrd-section-step">D</span> Verifikasi HRD</span></div>` +
+        `<div class="hrd-form-stack">` +
+          `<label for="hrdAchModalStatus">Status Verifikasi<select id="hrdAchModalStatus" class="form-control">${options}</select></label>` +
+          `<label for="hrdAchModalResponse">Catatan HRD<textarea id="hrdAchModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis catatan verifikasi untuk staf…">${escapeHtml(item.response || "")}</textarea></label>` +
+        `</div>` +
+        (item.reviewedAt ? `<div class="hrd-review-note"><i class="fa-regular fa-clock"></i><span>Terakhir diverifikasi oleh <strong>${escapeHtml(item.reviewedByName || "HRD")}</strong> pada ${escapeHtml(formatDateTime(item.reviewedAt))}.</span></div>` : "") +
+      `</section>`;
     bindInteractive(bodyEl);
     const saveBtn = $("hrdAchModalSave");
     saveBtn.onclick = () => saveReview(item.id, $("hrdAchModalStatus").value, $("hrdAchModalResponse").value.trim(), saveBtn, modal);
     modal.classList.add("show");
+    bodyEl.scrollTop = 0;
   }
 
   function renderHrdAchievements(pageArg) {
