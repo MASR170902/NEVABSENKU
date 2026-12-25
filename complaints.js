@@ -1,212 +1,380 @@
-/* NEV Absenku — private staff complaint flow and HRD inbox table. */
-(function(){
- "use strict";
- const $=id=>document.getElementById(id);
- const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- const statusClass={Menunggu:"waiting",Diproses:"processing",Selesai:"completed",Ditolak:"rejected"};
- const statuses=["Menunggu","Diproses","Selesai","Ditolak"];
- let staffRecords=[];
- let hrdRecords=[];
- let hrdPage=1;
+/* Pengaduan privat STAF <-> HRD (mendukung foto bukti opsional & unduh lampiran). */
+(() => {
+  const STATUS_CLASS = { Menunggu: "badge-inactive", Diproses: "badge-warning", Selesai: "badge-active", Ditolak: "badge-inactive" };
+  let staffRecords = [];
+  let hrdRecords = [];
+  let activeDraftRequestId = null;
+  let selectedPhotos = [];
+  let hrdPage = 1;
+  const photoUrls = new Map();
+  const MAX_PHOTOS = 5;
+  const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 
- function dateLabel(value){
-  const date=new Date(value);
-  if(!Number.isFinite(date.getTime()))return String(value||"-");
-  return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"}).format(date);
- }
- function statusBadge(status){
-  return '<span class="complaint-status '+(statusClass[status]||"waiting")+'">'+escapeHtml(status||"Menunggu")+'</span>';
- }
- function messageHtml(value){
-  return escapeHtml(value).replace(/\r?\n/g,"<br>");
- }
- function shortText(value,max){
-  const text=String(value||"").replace(/\s+/g," ").trim();
-  return text.length>max?text.slice(0,max-1)+"…":text;
- }
- function showError(container,message){
-  if(container)container.innerHTML='<div class="complaint-empty complaint-error">'+escapeHtml(message)+'</div>';
- }
-
- window.loadStaffComplaints=async function(){
-  if(!currentUser||currentUser.role!=="STAF")return;
-  const container=$("staffComplaintList");if(container)container.innerHTML='<div class="complaint-empty">Memuat pengaduan…</div>';
-  try{
-   const result=await cloudPost("getComplaints",{},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Data pengaduan tidak dapat dimuat.");
-   staffRecords=Array.isArray(result.records)?result.records:[];
-   renderStaffComplaints();
-  }catch(error){showError(container,"Gagal memuat pengaduan: "+friendlyCloudError(error));}
- };
- function renderStaffComplaints(){
-  const container=$("staffComplaintList");if(!container)return;
-  if(!staffRecords.length){container.innerHTML='<div class="complaint-empty"><i class="fa-regular fa-folder-open"></i><strong>Belum ada pengaduan</strong><span>Pengaduan yang Anda kirim akan muncul di sini.</span></div>';return;}
-  container.innerHTML=staffRecords.map(item=>'<article class="complaint-ticket">'+
-   '<div class="complaint-ticket-heading"><div><span class="complaint-category">'+escapeHtml(item.category)+'</span><h4>'+escapeHtml(item.subject)+'</h4><small>'+escapeHtml(dateLabel(item.submittedAt))+'</small></div>'+statusBadge(item.status)+'</div>'+
-   '<p class="complaint-ticket-message">'+messageHtml(item.message)+'</p>'+
-   (item.response?'<div class="complaint-response"><strong><i class="fa-solid fa-reply"></i> Tanggapan HRD</strong><p>'+messageHtml(item.response)+'</p>'+(item.reviewedAt?'<small>'+escapeHtml(dateLabel(item.reviewedAt))+'</small>':'')+'</div>':'<div class="complaint-awaiting">Belum ada tanggapan dari HRD.</div>')+
-   '</article>').join("");
- }
-
- window.submitStaffComplaint=async function(event){
-  event.preventDefault();
-  if(!currentUser||currentUser.role!=="STAF"){toast("Akses pengaduan hanya tersedia untuk akun STAF.","error");return;}
-  const form=$("staffComplaintForm"),button=$("staffComplaintSubmit");
-  const createRequestId=()=>{
-   const uuid=window.crypto?.randomUUID?window.crypto.randomUUID():(Date.now()+"-"+Math.random().toString(36).slice(2)+"-"+Math.random().toString(36).slice(2));
-   return "REQ-"+uuid;
+  const $ = id => document.getElementById(id);
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+  const notify = (msg, type) => typeof window.toast === "function" && window.toast(msg, type);
+  const dataUrlBytes = dataUrl => {
+    const b64 = String(dataUrl || "").split(",")[1] || "";
+    return Math.floor((b64.length * 3) / 4);
   };
-  if(!form.dataset.pendingRequestId)form.dataset.pendingRequestId=createRequestId();
-  const data={
-   requestId:form.dataset.pendingRequestId,
-   category:$("staffComplaintCategory").value,
-   subject:$("staffComplaintSubject").value.trim(),
-   message:$("staffComplaintMessage").value.trim()
+  const safeSlug = text => String(text || "bukti").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bukti";
+
+  function makeRequestId() {
+    return window.crypto?.randomUUID ? `REQ-${window.crypto.randomUUID()}` : `REQ-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  }
+
+  function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        return reject(new Error("Format foto harus JPG, PNG, atau WEBP."));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Foto gagal dibaca."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("File gambar tidak valid."));
+        img.onload = () => {
+          const maxDim = 1280;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          const out = canvas.toDataURL("image/jpeg", 0.8);
+          if (dataUrlBytes(out) > 3 * 1024 * 1024) return reject(new Error("Ukuran foto melebihi 3 MiB."));
+          resolve(out);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderPhotoPreview() {
+    const box = $("staffComplaintPhotoPreview");
+    if (!box) return;
+    box.innerHTML = selectedPhotos.map((src, idx) =>
+      `<span class="achievement-thumb-wrap"><img src="${src}" class="achievement-thumb" alt="Pratinjau bukti ${idx + 1}"><button type="button" class="achievement-thumb-remove" data-rm-photo="${idx}" aria-label="Hapus foto ${idx + 1}">×</button></span>`
+    ).join("");
+    box.querySelectorAll("[data-rm-photo]").forEach(btn => btn.addEventListener("click", () => {
+      selectedPhotos.splice(Number(btn.dataset.rmPhoto), 1);
+      renderPhotoPreview();
+    }));
+  }
+
+  async function previewComplaintPhotos(event) {
+    const files = Array.from(event?.target?.files || []);
+    if (!files.length) return;
+    if (selectedPhotos.length + files.length > MAX_PHOTOS) {
+      notify(`Maksimal ${MAX_PHOTOS} foto bukti dapat diunggah.`, "error");
+      event.target.value = "";
+      return;
+    }
+    try {
+      for (const file of files) {
+        const compressed = await compressImage(file);
+        const total = selectedPhotos.reduce((sum, src) => sum + dataUrlBytes(src), 0) + dataUrlBytes(compressed);
+        if (total > MAX_TOTAL_BYTES) {
+          notify("Total ukuran foto bukti maksimal 10 MiB.", "error");
+          break;
+        }
+        selectedPhotos.push(compressed);
+      }
+      renderPhotoPreview();
+    } catch (error) {
+      notify(error?.message || "Foto bukti gagal diproses.", "error");
+    }
+    event.target.value = "";
+  }
+
+  async function triggerPhotoDownload(ref, baseName) {
+    try {
+      let src = photoUrls.get(ref);
+      if (!src && typeof window.getNevPhoto === "function") src = await window.getNevPhoto(ref);
+      if (!src || !/^data:image\//i.test(src)) throw new Error("Foto belum tersedia untuk diunduh.");
+      photoUrls.set(ref, src);
+      if (typeof window.downloadDataUrlFile === "function") {
+        window.downloadDataUrlFile(src, baseName);
+      } else {
+        const a = document.createElement("a");
+        a.href = src;
+        a.download = `${safeSlug(baseName)}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    } catch (error) {
+      notify(`Gagal mengunduh foto: ${error?.message || error}`, "error");
+    }
+  }
+
+  function renderPhotoGalleryHtml(item, emptyText = "") {
+    const photos = Array.isArray(item.photos) ? item.photos : [];
+    if (!photos.length) return emptyText;
+    const base = `pengaduan-${safeSlug(item.subject)}`;
+    return `<div class="achievement-gallery">${photos.map((photo, index) => `
+      <div class="achievement-photo-item">
+        <button type="button" class="achievement-photo-btn" data-lightbox-photo="${escapeHtml(photo)}" data-lightbox-title="${escapeHtml(item.subject || "Bukti Pengaduan")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto ${index + 1}`)}" aria-label="Lihat foto bukti ${index + 1}">
+          <img class="proof-thumb" data-proof-photo="${escapeHtml(photo)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti pengaduan ${index + 1}">
+        </button>
+        <button type="button" class="btn btn-outline achievement-photo-dl" data-dl-photo="${escapeHtml(photo)}" data-dl-name="${escapeHtml(`${base}-${index + 1}`)}" title="Unduh foto ${index + 1}"><i class="fa-solid fa-download"></i> Unduh</button>
+      </div>`).join("")}</div>`;
+  }
+
+  function bindPhotos(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-proof-photo]").forEach(async img => {
+      const ref = img.dataset.proofPhoto;
+      if (!ref) return;
+      if (photoUrls.has(ref)) {
+        img.src = photoUrls.get(ref);
+        return;
+      }
+      if (typeof window.getNevPhoto !== "function") return;
+      try {
+        const src = await window.getNevPhoto(ref);
+        if (src) {
+          photoUrls.set(ref, src);
+          if (img.isConnected) img.src = src;
+        } else if (img.isConnected) {
+          img.alt = "Foto tidak tersedia";
+        }
+      } catch {
+        if (img.isConnected) img.alt = "Foto gagal dimuat";
+      }
+    });
+    root.querySelectorAll("[data-lightbox-photo]").forEach(btn => btn.addEventListener("click", () => {
+      const ref = btn.dataset.lightboxPhoto;
+      if (typeof window.showPhotoLightbox === "function") {
+        window.showPhotoLightbox(btn.dataset.lightboxTitle || "Bukti Pengaduan", btn.dataset.lightboxSub || "", "", ref);
+      }
+    }));
+    root.querySelectorAll("[data-dl-photo]").forEach(btn => btn.addEventListener("click", () => {
+      triggerPhotoDownload(btn.dataset.dlPhoto, btn.dataset.dlName || "bukti-pengaduan");
+    }));
+  }
+
+  const formatDate = value => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "-";
+    return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" }).format(date);
   };
-  if(data.message.length<10){toast("Detail pengaduan minimal 10 karakter.","error");$("staffComplaintMessage").focus();return;}
-  button.disabled=true;button.setAttribute("aria-busy","true");
-  try{
-   const result=await cloudPost("submitComplaint",data,1);
-   if(!result||!result.ok)throw new Error(result?.error||"Pengaduan gagal dikirim.");
-   form.reset();
-   delete form.dataset.pendingRequestId;
-   toast("Pengaduan berhasil dikirim kepada HRD.","success");
-   await window.loadStaffComplaints();
-  }catch(error){toast("Gagal mengirim pengaduan: "+friendlyCloudError(error),"error");}
-  finally{button.disabled=false;button.removeAttribute("aria-busy");}
- };
+  const formatShortDate = value => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "-";
+    return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" }).format(date);
+  };
 
- function readRowLimit(total){
-  const sel=$("hrdComplaintLimit")?.value||"10";
-  if(sel==="all")return Math.max(1,total);
-  if(sel==="custom"){
-   const n=parseInt($("hrdComplaintCustomLimit")?.value||"10",10);
-   return Number.isFinite(n)&&n>=1?Math.min(500,n):10;
+  function statusBadge(status) {
+    const cls = STATUS_CLASS[status] || "badge-inactive";
+    return `<span class="badge ${cls}">${escapeHtml(status || "Menunggu")}</span>`;
   }
-  const n=parseInt(sel,10);
-  return Number.isFinite(n)&&n>=1?n:10;
- }
- window.onHrdComplaintLimitChange=function(){
-  const sel=$("hrdComplaintLimit")?.value||"10";
-  const custom=$("hrdComplaintCustomLimit");
-  if(custom){
-   custom.classList.toggle("hidden",sel!=="custom");
-   if(sel==="custom"&&!custom.value)custom.value="15";
+
+  function renderStaffList() {
+    const container = $("staffComplaintList");
+    if (!container) return;
+    if (!staffRecords.length) {
+      container.innerHTML = '<div class="complaint-empty">Belum ada pengaduan yang Anda kirim.</div>';
+      return;
+    }
+    container.innerHTML = staffRecords.map(item => `
+      <article class="complaint-ticket">
+        <div class="complaint-ticket-head">
+          <div>
+            <h4>${escapeHtml(item.subject)}</h4>
+            <p class="complaint-meta">${escapeHtml(item.category || "Umum")} &bull; ${escapeHtml(formatDate(item.submittedAt))}</p>
+          </div>
+          ${statusBadge(item.status)}
+        </div>
+        <p class="complaint-body">${escapeHtml(item.message)}</p>
+        ${renderPhotoGalleryHtml(item)}
+        ${item.response ? `<div class="complaint-response"><strong>Tanggapan HRD${item.reviewedByName ? ` (${escapeHtml(item.reviewedByName)})` : ""}:</strong><p>${escapeHtml(item.response)}</p></div>` : ""}
+      </article>`).join("");
+    bindPhotos(container);
   }
-  window.renderHrdComplaints(1);
- };
 
- window.loadHrdComplaints=async function(){
-  if(!currentUser||currentUser.role!=="HRD")return;
-  const container=$("hrdComplaintList");if(container)container.innerHTML='<div class="complaint-empty">Memuat pengaduan staf…</div>';
-  try{
-   const result=await cloudPost("getComplaints",{},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Daftar pengaduan tidak dapat dimuat.");
-   hrdRecords=Array.isArray(result.records)?result.records:[];
-   window.renderHrdComplaints(1);
-  }catch(error){showError(container,"Gagal memuat pengaduan: "+friendlyCloudError(error));}
- };
-
- function openHrdComplaintModal(item){
-  if(!item)return;
-  let modal=$("hrdComplaintReviewModal");
-  if(!modal){
-   modal=document.createElement("div");
-   modal.id="hrdComplaintReviewModal";
-   modal.className="modal";
-   modal.innerHTML='<div class="modal-box" style="max-width:580px;"><div class="modal-header"><h3>Tindak Lanjut Pengaduan</h3><button type="button" class="modal-close" id="hrdComplaintModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdComplaintModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdComplaintModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdComplaintModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div></div>';
-   document.body.appendChild(modal);
-   const close=()=>modal.classList.remove("show");
-   $("hrdComplaintModalClose").addEventListener("click",close);
-   $("hrdComplaintModalCancel").addEventListener("click",close);
-   modal.addEventListener("click",e=>{if(e.target===modal)close();});
+  async function loadStaffComplaints() {
+    const container = $("staffComplaintList");
+    if (container) container.innerHTML = '<div class="complaint-empty">Memuat pengaduan…</div>';
+    try {
+      const result = await window.cloudPost("getComplaints", {}, 1);
+      staffRecords = Array.isArray(result.records) ? result.records : [];
+      staffRecords.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+      renderStaffList();
+    } catch (error) {
+      if (container) container.innerHTML = `<div class="complaint-empty error">${escapeHtml(error.message || "Gagal memuat pengaduan.")}</div>`;
+    }
   }
-  const options=statuses.map(s=>'<option value="'+s+'"'+(item.status===s?" selected":"")+'>'+s+'</option>').join("");
-  $("hrdComplaintModalBody").innerHTML=
-   '<div class="complaint-detail-box">'+
-   '<div><strong>'+escapeHtml(item.staffName||"-")+'</strong> <span style="color:#64748b;">('+escapeHtml(item.staffUsername||"-")+(item.division?" · "+escapeHtml(item.division):"")+')</span></div>'+
-   '<div style="font-size:12px;color:#64748b;">'+escapeHtml(item.category||"-")+' · '+escapeHtml(dateLabel(item.submittedAt))+'</div>'+
-   '<div style="font-weight:750;color:#171923;margin-top:2px;">'+escapeHtml(item.subject||"-")+'</div>'+
-   '<div class="complaint-detail-msg">'+messageHtml(item.message)+'</div>'+
-   '</div>'+
-   '<div class="complaint-review-form" style="margin-top:0;padding-top:0;border-top:0;">'+
-   '<label>Status penanganan<select id="hrdComplaintModalStatus" class="form-control">'+options+'</select></label>'+
-   '<label>Tanggapan untuk staf<textarea id="hrdComplaintModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis tindak lanjut atau tanggapan HRD…">'+escapeHtml(item.response||"")+'</textarea></label>'+
-   '</div>';
-  const saveBtn=$("hrdComplaintModalSave");
-  saveBtn.onclick=()=>saveReview(item.id,$("hrdComplaintModalStatus").value,$("hrdComplaintModalResponse").value.trim(),saveBtn,modal);
-  modal.classList.add("show");
- }
 
- window.renderHrdComplaints=function(targetPage){
-  const container=$("hrdComplaintList");if(!container)return;
-  if(Number.isInteger(targetPage)&&targetPage>=1)hrdPage=targetPage;
-  const filter=$("hrdComplaintFilter")?.value||"Semua";
-  const records=hrdRecords.filter(item=>filter==="Semua"||item.status===filter);
-  if(!records.length){
-   container.innerHTML='<div class="complaint-empty"><i class="fa-regular fa-folder-open"></i><strong>Tidak ada pengaduan</strong><span>Belum ada pengaduan pada filter yang dipilih.</span></div>';
-   return;
+  async function submitStaffComplaint(event) {
+    if (event) event.preventDefault();
+    const category = $("staffComplaintCategory")?.value?.trim();
+    const subject = $("staffComplaintSubject")?.value?.trim();
+    const message = $("staffComplaintMessage")?.value?.trim();
+    const btn = $("staffComplaintSubmit");
+    if (!category || !subject || !message || message.length < 10) {
+      notify("Lengkapi kategori, judul, dan isi pengaduan (minimal 10 karakter).", "error");
+      return;
+    }
+    activeDraftRequestId ||= makeRequestId();
+    if (btn) btn.disabled = true;
+    try {
+      const result = await window.cloudPost("submitComplaint", {
+        requestId: activeDraftRequestId, category, subject, message, photos: selectedPhotos
+      }, 1);
+      activeDraftRequestId = null;
+      selectedPhotos = [];
+      renderPhotoPreview();
+      $("staffComplaintForm")?.reset();
+      notify(result.duplicate ? "Pengaduan sudah tercatat." : "Pengaduan berhasil dikirim ke HRD.", "success");
+      await loadStaffComplaints();
+    } catch (error) {
+      notify(`Gagal mengirim pengaduan: ${error.message || error}`, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
-  const perPage=readRowLimit(records.length);
-  const totalPages=Math.max(1,Math.ceil(records.length/perPage));
-  hrdPage=Math.max(1,Math.min(hrdPage,totalPages));
-  const startIdx=(hrdPage-1)*perPage;
-  const pageRows=records.slice(startIdx,startIdx+perPage);
 
-  container.innerHTML=
-   '<div class="complaint-table-meta"><span>Menampilkan <strong>'+(startIdx+1)+'–'+(startIdx+pageRows.length)+'</strong> dari <strong>'+records.length+'</strong> pengaduan</span><span>Halaman <strong>'+hrdPage+'</strong> / '+totalPages+'</span></div>'+
-   '<div class="table-wrapper"><table><thead><tr><th>Pengirim</th><th>Kategori</th><th>Subjek &amp; Pengaduan</th><th>Tanggal</th><th>Status</th><th>Tanggapan HRD</th><th>Aksi</th></tr></thead><tbody>'+
-   pageRows.map(item=>'<tr data-complaint-id="'+escapeHtml(item.id)+'">'+
-    '<td><strong>'+escapeHtml(item.staffName||"-")+'</strong><br><span style="font-size:11px;color:#777;">'+escapeHtml(item.staffUsername||"-")+(item.division?" · "+escapeHtml(item.division):"")+'</span></td>'+
-    '<td><span class="complaint-category">'+escapeHtml(item.category||"-")+'</span></td>'+
-    '<td style="max-width:260px;white-space:normal;"><strong>'+escapeHtml(item.subject||"-")+'</strong><br><span style="font-size:11px;color:#64748b;">'+escapeHtml(shortText(item.message,90))+'</span></td>'+
-    '<td>'+escapeHtml(dateLabel(item.submittedAt))+'</td>'+
-    '<td>'+statusBadge(item.status)+'</td>'+
-    '<td style="max-width:200px;white-space:normal;font-size:12px;color:#475569;">'+(item.response?escapeHtml(shortText(item.response,70)):'<span style="color:#94a3b8;">Belum ditanggapi</span>')+'</td>'+
-    '<td><div style="display:flex;gap:6px;"><button type="button" class="btn btn-primary complaint-open-review" style="padding:7px 10px;" title="Tinjau / Balas"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" class="btn btn-danger complaint-delete" style="min-height:auto;padding:7px 10px;" title="Hapus"><i class="fa-solid fa-trash"></i></button></div></td>'+
-   '</tr>').join("")+
-   '</tbody></table></div>'+
-   (totalPages>1?'<div class="complaint-pagination"><span style="font-size:12px;color:#64748b;">Pilih jumlah baris di atas untuk menampilkan lebih banyak/sedikit data.</span><div class="complaint-pagination-btns"><button type="button" class="btn btn-outline complaint-page-prev"'+(hrdPage<=1?' disabled':'')+'>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline complaint-page-next"'+(hrdPage>=totalPages?' disabled':'')+'>Berikutnya &raquo;</button></div></div>':'');
+  async function saveReview(complaintId, status, response, button, modalEl) {
+    if (button) button.disabled = true;
+    try {
+      await window.cloudPost("reviewComplaint", { complaintId, status, response }, 1);
+      notify("Tanggapan pengaduan disimpan.", "success");
+      if (modalEl) modalEl.classList.remove("show");
+      await loadHrdComplaints();
+    } catch (error) {
+      notify(`Gagal menyimpan tanggapan: ${error.message || error}`, "error");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
 
-  container.querySelectorAll(".complaint-open-review").forEach(btn=>{
-   btn.addEventListener("click",()=>{
-    const id=btn.closest("tr")?.dataset.complaintId;
-    const item=hrdRecords.find(r=>r.id===id);
-    if(item)openHrdComplaintModal(item);
-   });
-  });
-  container.querySelectorAll(".complaint-delete").forEach(btn=>{
-   btn.addEventListener("click",()=>{
-    const id=btn.closest("tr")?.dataset.complaintId;
-    if(id)deleteComplaint(id,btn);
-   });
-  });
-  container.querySelector(".complaint-page-prev")?.addEventListener("click",()=>window.renderHrdComplaints(hrdPage-1));
-  container.querySelector(".complaint-page-next")?.addEventListener("click",()=>window.renderHrdComplaints(hrdPage+1));
- };
+  async function deleteComplaint(complaintId) {
+    if (!confirm("Hapus pengaduan ini secara permanen?")) return;
+    try {
+      await window.cloudPost("deleteComplaint", { complaintId }, 1);
+      notify("Pengaduan dihapus.", "success");
+      await loadHrdComplaints();
+    } catch (error) {
+      notify(`Gagal menghapus pengaduan: ${error.message || error}`, "error");
+    }
+  }
 
- async function deleteComplaint(id,button){
-  if(!id||!currentUser||currentUser.role!=="HRD")return;
-  if(!window.confirm("Hapus pengaduan ini secara permanen? Tindakan ini tidak dapat dibatalkan."))return;
-  if(button){button.disabled=true;button.setAttribute("aria-busy","true");}
-  try{
-   const result=await cloudPost("deleteComplaint",{complaintId:id},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Pengaduan gagal dihapus.");
-   toast("Pengaduan berhasil dihapus.","success");
-   await window.loadHrdComplaints();
-  }catch(error){toast("Gagal menghapus pengaduan: "+friendlyCloudError(error),"error");}
-  finally{if(button&&button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
- }
- async function saveReview(id,status,response,button,modal){
-  if(!id||!currentUser||currentUser.role!=="HRD")return;
-  if(button){button.disabled=true;button.setAttribute("aria-busy","true");}
-  try{
-   const result=await cloudPost("reviewComplaint",{complaintId:id,status,response},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Tindak lanjut gagal disimpan.");
-   if(modal)modal.classList.remove("show");
-   toast("Tindak lanjut pengaduan berhasil disimpan.","success");
-   await window.loadHrdComplaints();
-  }catch(error){toast("Gagal menyimpan tindak lanjut: "+friendlyCloudError(error),"error");}
-  finally{if(button&&button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
- }
+  function getHrdRowLimit(total) {
+    const sel = $("hrdComplaintLimit")?.value || "10";
+    if (sel === "all") return Math.max(1, total);
+    if (sel === "custom") {
+      const n = parseInt($("hrdComplaintCustomLimit")?.value || "10", 10);
+      return Number.isFinite(n) && n > 0 ? Math.min(500, n) : 10;
+    }
+    const n = parseInt(sel, 10);
+    return Number.isFinite(n) && n > 0 ? n : 10;
+  }
+
+  function onHrdComplaintLimitChange() {
+    const sel = $("hrdComplaintLimit")?.value || "10";
+    const custom = $("hrdComplaintCustomLimit");
+    if (custom) {
+      custom.classList.toggle("hidden", sel !== "custom");
+      if (sel === "custom" && !custom.value) custom.value = "15";
+    }
+    renderHrdComplaints(1);
+  }
+
+  async function loadHrdComplaints() {
+    const container = $("hrdComplaintList");
+    if (container) container.innerHTML = '<div class="complaint-empty">Memuat pengaduan staf…</div>';
+    try {
+      const result = await window.cloudPost("getComplaints", {}, 1);
+      hrdRecords = Array.isArray(result.records) ? result.records : [];
+      hrdRecords.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+      renderHrdComplaints(1);
+    } catch (error) {
+      if (container) container.innerHTML = `<div class="complaint-empty error">${escapeHtml(error.message || "Gagal memuat pengaduan.")}</div>`;
+    }
+  }
+
+  function openHrdComplaintModal(item) {
+    let modal = $("hrdComplaintReviewModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "hrdComplaintReviewModal";
+      modal.className = "modal-backdrop";
+      modal.innerHTML = '<div class="modal-box" style="max-width:600px;"><div class="modal-header"><h3>Tindak Lanjut Pengaduan</h3><button type="button" class="modal-close" id="hrdComplaintModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdComplaintModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdComplaintModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdComplaintModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div></div>';
+      document.body.appendChild(modal);
+      const close = () => modal.classList.remove("show");
+      $("hrdComplaintModalClose").addEventListener("click", close);
+      $("hrdComplaintModalCancel").addEventListener("click", close);
+      modal.addEventListener("click", e => { if (e.target === modal) close(); });
+    }
+    const options = ["Menunggu", "Diproses", "Selesai", "Ditolak"]
+      .map(opt => `<option value="${opt}"${item.status === opt ? " selected" : ""}>${opt}</option>`).join("");
+    const bodyEl = $("hrdComplaintModalBody");
+    bodyEl.innerHTML =
+      `<div class="complaint-detail-box">` +
+        `<div class="complaint-meta">${escapeHtml(item.staffName)} (${escapeHtml(item.staffUsername)}) &bull; ${escapeHtml(item.division || "-")} &bull; ${escapeHtml(formatDate(item.submittedAt))}</div>` +
+        `<h4 style="margin:6px 0 4px;">${escapeHtml(item.subject)}</h4>` +
+        `<div style="margin-bottom:8px;">${statusBadge(item.status)} <span class="badge">${escapeHtml(item.category || "Umum")}</span></div>` +
+        `<p class="complaint-body">${escapeHtml(item.message)}</p>` +
+        renderPhotoGalleryHtml(item) +
+      `</div>` +
+      `<div class="complaint-review">` +
+        `<label>Status penanganan<select id="hrdComplaintModalStatus" class="form-control">${options}</select></label>` +
+        `<label>Tanggapan untuk staf<textarea id="hrdComplaintModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis tindak lanjut atau tanggapan HRD…">${escapeHtml(item.response || "")}</textarea></label>` +
+      `</div>`;
+    bindPhotos(bodyEl);
+    const saveBtn = $("hrdComplaintModalSave");
+    saveBtn.onclick = () => saveReview(item.id, $("hrdComplaintModalStatus").value, $("hrdComplaintModalResponse").value.trim(), saveBtn, modal);
+    modal.classList.add("show");
+  }
+
+  function renderHrdComplaints(pageArg) {
+    const container = $("hrdComplaintList");
+    if (!container) return;
+    const filter = $("hrdComplaintFilter")?.value || "Semua";
+    const items = filter === "Semua" ? hrdRecords : hrdRecords.filter(item => item.status === filter);
+    if (!items.length) {
+      container.innerHTML = '<div class="complaint-empty">Tidak ada pengaduan pada filter ini.</div>';
+      return;
+    }
+    const perPage = getHrdRowLimit(items.length);
+    const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+    hrdPage = Math.min(Math.max(1, pageArg || hrdPage || 1), totalPages);
+    const startIdx = (hrdPage - 1) * perPage;
+    const slice = items.slice(startIdx, startIdx + perPage);
+    const endIdx = startIdx + slice.length;
+
+    container.innerHTML =
+      `<div class="complaint-table-meta"><span>Menampilkan <strong>${startIdx + 1}–${endIdx}</strong> dari <strong>${items.length}</strong> pengaduan</span><span>Halaman ${hrdPage} / ${totalPages}</span></div>` +
+      `<div class="table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Pengirim</th><th>Kategori &amp; Judul</th><th>Bukti</th><th>Status</th><th>Aksi</th></tr></thead><tbody>` +
+      slice.map(item => {
+        const photoCount = Array.isArray(item.photos) ? item.photos.length : 0;
+        return `
+        <tr>
+          <td style="white-space:nowrap;">${escapeHtml(formatShortDate(item.submittedAt))}</td>
+          <td><strong>${escapeHtml(item.staffName)}</strong><div style="font-size:12px;color:#666;">${escapeHtml(item.staffUsername)} &bull; ${escapeHtml(item.division || "-")}</div></td>
+          <td><div style="font-weight:700;">${escapeHtml(item.subject)}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.category || "Umum")}${item.response ? " • Sudah ditanggapi" : ""}</div></td>
+          <td>${photoCount ? `<span class="badge"><i class="fa-regular fa-image"></i> ${photoCount} foto</span>` : '<span style="color:#999;">-</span>'}</td>
+          <td>${statusBadge(item.status)}</td>
+          <td><div class="row-actions"><button type="button" class="btn btn-outline btn-review-complaint" data-id="${escapeHtml(item.id)}"><i class="fa-solid fa-eye"></i> Tinjau</button><button type="button" class="btn btn-danger btn-delete-complaint" data-id="${escapeHtml(item.id)}" aria-label="Hapus pengaduan"><i class="fa-solid fa-trash"></i></button></div></td>
+        </tr>`;
+      }).join("") +
+      `</tbody></table></div>` +
+      (totalPages > 1 ? `<div class="complaint-pagination"><button type="button" class="btn btn-outline" id="hrdCmpPrev" ${hrdPage <= 1 ? "disabled" : ""}>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline" id="hrdCmpNext" ${hrdPage >= totalPages ? "disabled" : ""}>Berikutnya &raquo;</button></div>` : "");
+
+    container.querySelectorAll(".btn-review-complaint").forEach(btn => btn.addEventListener("click", () => {
+      const found = hrdRecords.find(x => x.id === btn.dataset.id);
+      if (found) openHrdComplaintModal(found);
+    }));
+    container.querySelectorAll(".btn-delete-complaint").forEach(btn => btn.addEventListener("click", () => deleteComplaint(btn.dataset.id)));
+    $("hrdCmpPrev")?.addEventListener("click", () => renderHrdComplaints(hrdPage - 1));
+    $("hrdCmpNext")?.addEventListener("click", () => renderHrdComplaints(hrdPage + 1));
+  }
+
+  window.previewComplaintPhotos = previewComplaintPhotos;
+  window.loadStaffComplaints = loadStaffComplaints;
+  window.loadHrdComplaints = loadHrdComplaints;
+  window.renderHrdComplaints = renderHrdComplaints;
+  window.onHrdComplaintLimitChange = onHrdComplaintLimitChange;
+  window.submitStaffComplaint = submitStaffComplaint;
 })();

@@ -201,17 +201,25 @@ function createMockPool(rootState) {
     }
     if (q.includes("FROM attendance WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo'))")) {
       // deleteMediaIfUnreferenced UNION query
-      const [mediaUrlA, mediaUrlP, mediaIdPP, mediaIdD, mediaUrlAch, mediaUrlW] = params;
+      const [mediaUrlA, mediaUrlP, mediaIdPP, mediaIdD, mediaUrlAch, mediaUrlCmp, mediaUrlAsp, mediaUrlW] = params;
       const usedInAtt = [...state.attendance.values()].some(r => JSON.parse(r.payload).photo === mediaUrlA);
       const usedInPerm = [...state.permits.values()].some(r => JSON.parse(r.payload).photo === mediaUrlP);
       const usedInPP = [...state.profile_photos.values()].some(r => r.media_id === mediaIdPP);
       const usedInDoc = [...state.documents.values()].some(r => r.payload.includes(mediaIdD));
       const usedInAch = [...state.achievements.values()].some(r => {
+        const parsed = JSON.parse(r.payload);
+        return (Array.isArray(parsed.photos) && parsed.photos.includes(mediaUrlAch)) || parsed.attachment?.mediaUrl === mediaUrlAch;
+      });
+      const usedInCmp = [...state.complaints.values()].some(r => {
         const photos = JSON.parse(r.payload).photos;
-        return Array.isArray(photos) && photos.includes(mediaUrlAch);
+        return Array.isArray(photos) && photos.includes(mediaUrlCmp);
+      });
+      const usedInAsp = [...state.aspirations.values()].some(r => {
+        const photos = JSON.parse(r.payload).photos;
+        return Array.isArray(photos) && photos.includes(mediaUrlAsp);
       });
       const usedInWarn = [...state.warnings.values()].some(r => JSON.parse(r.payload).attachment?.mediaUrl === mediaUrlW);
-      return [[(usedInAtt || usedInPerm || usedInPP || usedInDoc || usedInAch || usedInWarn) ? { in_use: 1 } : { in_use: 0 }], []];
+      return [[(usedInAtt || usedInPerm || usedInPP || usedInDoc || usedInAch || usedInCmp || usedInAsp || usedInWarn) ? { in_use: 1 } : { in_use: 0 }], []];
     }
 
     if (q.startsWith("SELECT payload FROM attendance WHERE session_id = ? AND user_id = ?")) {

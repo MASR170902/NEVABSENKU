@@ -1,142 +1,380 @@
-/* NEV Absenku — private staff aspiration flow and HRD inbox. */
-(function(){
- "use strict";
- const $=id=>document.getElementById(id);
- const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- const statusClass={Menunggu:"waiting",Diproses:"processing",Selesai:"completed",Ditolak:"rejected"};
- const statuses=["Menunggu","Diproses","Selesai","Ditolak"];
- let staffRecords=[];
- let hrdRecords=[];
+/* Aspirasi privat STAF <-> HRD (tabel HRD + batas baris + foto bukti opsional & unduh). */
+(() => {
+  const STATUS_CLASS = { Menunggu: "badge-inactive", Diproses: "badge-warning", Selesai: "badge-active", Ditolak: "badge-inactive" };
+  let staffRecords = [];
+  let hrdRecords = [];
+  let activeDraftRequestId = null;
+  let selectedPhotos = [];
+  let hrdPage = 1;
+  const photoUrls = new Map();
+  const MAX_PHOTOS = 5;
+  const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 
- function dateLabel(value){
-  const date=new Date(value);
-  if(!Number.isFinite(date.getTime()))return String(value||"-");
-  return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"}).format(date);
- }
- function statusBadge(status){
-  return '<span class="complaint-status '+(statusClass[status]||"waiting")+'">'+escapeHtml(status||"Menunggu")+'</span>';
- }
- function messageHtml(value){
-  return escapeHtml(value).replace(/\r?\n/g,"<br>");
- }
- function showError(container,message){
-  if(container)container.innerHTML='<div class="complaint-empty complaint-error">'+escapeHtml(message)+'</div>';
- }
- function sortNewestFirst(records){
-  return records.slice().sort((left,right)=>new Date(right.submittedAt||0)-new Date(left.submittedAt||0));
- }
-
- window.loadStaffAspirations=async function(){
-  if(!currentUser||currentUser.role!=="STAF")return;
-  const container=$("staffAspirationList");
-  if(container)container.innerHTML='<div class="complaint-empty">Memuat aspirasi…</div>';
-  try{
-   const result=await cloudPost("getAspirations",{},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Data aspirasi tidak dapat dimuat.");
-   staffRecords=Array.isArray(result.records)?sortNewestFirst(result.records):[];
-   renderStaffAspirations();
-  }catch(error){showError(container,"Gagal memuat aspirasi: "+friendlyCloudError(error));}
- };
- function renderStaffAspirations(){
-  const container=$("staffAspirationList");if(!container)return;
-  if(!staffRecords.length){container.innerHTML='<div class="complaint-empty"><i class="fa-regular fa-folder-open"></i><strong>Belum ada aspirasi</strong><span>Aspirasi yang Anda kirim akan muncul di sini.</span></div>';return;}
-  container.innerHTML=staffRecords.map(item=>'<article class="complaint-ticket">'+
-   '<div class="complaint-ticket-heading"><div><span class="complaint-category">'+escapeHtml(item.category)+'</span><h4>'+escapeHtml(item.subject)+'</h4><small>'+escapeHtml(dateLabel(item.submittedAt))+'</small></div>'+statusBadge(item.status)+'</div>'+
-   '<p class="complaint-ticket-message">'+messageHtml(item.message)+'</p>'+
-   (item.response?'<div class="complaint-response"><strong><i class="fa-solid fa-reply"></i> Tanggapan HRD</strong><p>'+messageHtml(item.response)+'</p>'+(item.reviewedAt?'<small>'+escapeHtml(dateLabel(item.reviewedAt))+'</small>':'')+'</div>':'<div class="complaint-awaiting">Belum ada tanggapan dari HRD.</div>')+
-   '</article>').join("");
- }
-
- window.submitStaffAspiration=async function(event){
-  event.preventDefault();
-  if(!currentUser||currentUser.role!=="STAF"){toast("Akses aspirasi hanya tersedia untuk akun STAF.","error");return;}
-  const form=$("staffAspirationForm"),button=$("staffAspirationSubmit");
-  const createRequestId=()=>{
-   const uuid=window.crypto?.randomUUID?window.crypto.randomUUID():(Date.now()+"-"+Math.random().toString(36).slice(2)+"-"+Math.random().toString(36).slice(2));
-   return "ASP-"+uuid;
+  const $ = id => document.getElementById(id);
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+  const notify = (msg, type) => typeof window.toast === "function" && window.toast(msg, type);
+  const dataUrlBytes = dataUrl => {
+    const b64 = String(dataUrl || "").split(",")[1] || "";
+    return Math.floor((b64.length * 3) / 4);
   };
-  if(!form.dataset.pendingRequestId)form.dataset.pendingRequestId=createRequestId();
-  const data={
-   requestId:form.dataset.pendingRequestId,
-   category:$("staffAspirationCategory").value,
-   subject:$("staffAspirationSubject").value.trim(),
-   message:$("staffAspirationMessage").value.trim()
-  };
-  if(data.subject.length>120){toast("Judul aspirasi maksimal 120 karakter.","error");$("staffAspirationSubject").focus();return;}
-  if(data.message.length<10){toast("Detail aspirasi minimal 10 karakter.","error");$("staffAspirationMessage").focus();return;}
-  button.disabled=true;button.setAttribute("aria-busy","true");
-  try{
-   const result=await cloudPost("submitAspiration",data,1);
-   if(!result||!result.ok)throw new Error(result?.error||"Aspirasi gagal dikirim.");
-   form.reset();
-   delete form.dataset.pendingRequestId;
-   toast("Aspirasi berhasil dikirim kepada HRD.","success");
-   await window.loadStaffAspirations();
-  }catch(error){toast("Gagal mengirim aspirasi: "+friendlyCloudError(error),"error");}
-  finally{button.disabled=false;button.removeAttribute("aria-busy");}
- };
+  const safeSlug = text => String(text || "bukti").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bukti";
 
- window.loadHrdAspirations=async function(){
-  if(!currentUser||currentUser.role!=="HRD")return;
-  const container=$("hrdAspirationList");
-  if(container)container.innerHTML='<div class="complaint-empty">Memuat aspirasi staf…</div>';
-  try{
-   const result=await cloudPost("getAspirations",{},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Daftar aspirasi tidak dapat dimuat.");
-   hrdRecords=Array.isArray(result.records)?sortNewestFirst(result.records):[];
-   window.renderHrdAspirations();
-  }catch(error){showError(container,"Gagal memuat aspirasi: "+friendlyCloudError(error));}
- };
- window.renderHrdAspirations=function(){
-  const container=$("hrdAspirationList");if(!container)return;
-  const filter=$("hrdAspirationFilter")?.value||"Semua";
-  const records=hrdRecords.filter(item=>filter==="Semua"||item.status===filter);
-  if(!records.length){container.innerHTML='<div class="complaint-empty"><i class="fa-regular fa-folder-open"></i><strong>Tidak ada aspirasi</strong><span>Belum ada aspirasi pada filter yang dipilih.</span></div>';return;}
-  container.innerHTML=records.map(item=>{
-   const options=statuses.map(status=>'<option value="'+status+'"'+(item.status===status?" selected":"")+'>'+status+'</option>').join("");
-   return '<article class="complaint-ticket complaint-ticket-hrd" data-aspiration-id="'+escapeHtml(item.id)+'">'+
-    '<div class="complaint-ticket-heading"><div><span class="complaint-category">'+escapeHtml(item.category)+'</span><h4>'+escapeHtml(item.subject)+'</h4><small>'+escapeHtml(item.staffName)+' · '+escapeHtml(item.staffUsername)+' · '+escapeHtml(item.division||"-")+'</small><small>'+escapeHtml(dateLabel(item.submittedAt))+'</small></div>'+statusBadge(item.status)+'</div>'+
-    '<p class="complaint-ticket-message">'+messageHtml(item.message)+'</p>'+
-    '<div class="complaint-review-form"><label>Status penanganan<select class="form-control aspiration-review-status">'+options+'</select></label>'+
-    '<label>Tanggapan untuk staf<textarea class="form-control aspiration-review-response" maxlength="2000" rows="3" placeholder="Tulis tindak lanjut atau tanggapan HRD…">'+escapeHtml(item.response||"")+'</textarea></label>'+
-    '<div class="complaint-action-row"><button type="button" class="btn btn-primary aspiration-review-save"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button>'+
-    '<button type="button" class="btn btn-danger aspiration-delete"><i class="fa-solid fa-trash"></i> Hapus</button></div></div>'+
-    '</article>';
-  }).join("");
-  container.querySelectorAll(".aspiration-review-save").forEach(button=>{
-   button.addEventListener("click",()=>saveReview(button.closest(".complaint-ticket")));
-  });
-  container.querySelectorAll(".aspiration-delete").forEach(button=>{
-   button.addEventListener("click",()=>deleteAspiration(button.closest(".complaint-ticket")));
-  });
- };
- async function deleteAspiration(card){
-  if(!card||!currentUser||currentUser.role!=="HRD")return;
-  if(!window.confirm("Hapus aspirasi ini secara permanen? Tindakan ini tidak dapat dibatalkan."))return;
-  const id=card.dataset.aspirationId;
-  const button=card.querySelector(".aspiration-delete");
-  button.disabled=true;button.setAttribute("aria-busy","true");
-  try{
-   const result=await cloudPost("deleteAspiration",{aspirationId:id},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Aspirasi gagal dihapus.");
-   toast("Aspirasi berhasil dihapus.","success");
-   await window.loadHrdAspirations();
-  }catch(error){toast("Gagal menghapus aspirasi: "+friendlyCloudError(error),"error");}
-  finally{if(button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
- }
- async function saveReview(card){
-  if(!card||!currentUser||currentUser.role!=="HRD")return;
-  const id=card.dataset.aspirationId;
-  const status=card.querySelector(".aspiration-review-status").value;
-  const response=card.querySelector(".aspiration-review-response").value.trim();
-  const button=card.querySelector(".aspiration-review-save");
-  button.disabled=true;button.setAttribute("aria-busy","true");
-  try{
-   const result=await cloudPost("reviewAspiration",{aspirationId:id,status,response},1);
-   if(!result||!result.ok)throw new Error(result?.error||"Tindak lanjut gagal disimpan.");
-   toast("Tindak lanjut aspirasi berhasil disimpan.","success");
-   await window.loadHrdAspirations();
-  }catch(error){toast("Gagal menyimpan tindak lanjut: "+friendlyCloudError(error),"error");}
-  finally{if(button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
- }
+  function makeRequestId() {
+    return window.crypto?.randomUUID ? `REQ-${window.crypto.randomUUID()}` : `REQ-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  }
+
+  function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        return reject(new Error("Format foto harus JPG, PNG, atau WEBP."));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Foto gagal dibaca."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("File gambar tidak valid."));
+        img.onload = () => {
+          const maxDim = 1280;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          const out = canvas.toDataURL("image/jpeg", 0.8);
+          if (dataUrlBytes(out) > 3 * 1024 * 1024) return reject(new Error("Ukuran foto melebihi 3 MiB."));
+          resolve(out);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderPhotoPreview() {
+    const box = $("staffAspirationPhotoPreview");
+    if (!box) return;
+    box.innerHTML = selectedPhotos.map((src, idx) =>
+      `<span class="achievement-thumb-wrap"><img src="${src}" class="achievement-thumb" alt="Pratinjau bukti ${idx + 1}"><button type="button" class="achievement-thumb-remove" data-rm-photo="${idx}" aria-label="Hapus foto ${idx + 1}">×</button></span>`
+    ).join("");
+    box.querySelectorAll("[data-rm-photo]").forEach(btn => btn.addEventListener("click", () => {
+      selectedPhotos.splice(Number(btn.dataset.rmPhoto), 1);
+      renderPhotoPreview();
+    }));
+  }
+
+  async function previewAspirationPhotos(event) {
+    const files = Array.from(event?.target?.files || []);
+    if (!files.length) return;
+    if (selectedPhotos.length + files.length > MAX_PHOTOS) {
+      notify(`Maksimal ${MAX_PHOTOS} foto bukti dapat diunggah.`, "error");
+      event.target.value = "";
+      return;
+    }
+    try {
+      for (const file of files) {
+        const compressed = await compressImage(file);
+        const total = selectedPhotos.reduce((sum, src) => sum + dataUrlBytes(src), 0) + dataUrlBytes(compressed);
+        if (total > MAX_TOTAL_BYTES) {
+          notify("Total ukuran foto bukti maksimal 10 MiB.", "error");
+          break;
+        }
+        selectedPhotos.push(compressed);
+      }
+      renderPhotoPreview();
+    } catch (error) {
+      notify(error?.message || "Foto bukti gagal diproses.", "error");
+    }
+    event.target.value = "";
+  }
+
+  async function triggerPhotoDownload(ref, baseName) {
+    try {
+      let src = photoUrls.get(ref);
+      if (!src && typeof window.getNevPhoto === "function") src = await window.getNevPhoto(ref);
+      if (!src || !/^data:image\//i.test(src)) throw new Error("Foto belum tersedia untuk diunduh.");
+      photoUrls.set(ref, src);
+      if (typeof window.downloadDataUrlFile === "function") {
+        window.downloadDataUrlFile(src, baseName);
+      } else {
+        const a = document.createElement("a");
+        a.href = src;
+        a.download = `${safeSlug(baseName)}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    } catch (error) {
+      notify(`Gagal mengunduh foto: ${error?.message || error}`, "error");
+    }
+  }
+
+  function renderPhotoGalleryHtml(item) {
+    const photos = Array.isArray(item.photos) ? item.photos : [];
+    if (!photos.length) return "";
+    const base = `aspirasi-${safeSlug(item.subject)}`;
+    return `<div class="achievement-gallery">${photos.map((photo, index) => `
+      <div class="achievement-photo-item">
+        <button type="button" class="achievement-photo-btn" data-lightbox-photo="${escapeHtml(photo)}" data-lightbox-title="${escapeHtml(item.subject || "Bukti Aspirasi")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto ${index + 1}`)}" aria-label="Lihat foto bukti ${index + 1}">
+          <img class="proof-thumb" data-proof-photo="${escapeHtml(photo)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti aspirasi ${index + 1}">
+        </button>
+        <button type="button" class="btn btn-outline achievement-photo-dl" data-dl-photo="${escapeHtml(photo)}" data-dl-name="${escapeHtml(`${base}-${index + 1}`)}" title="Unduh foto ${index + 1}"><i class="fa-solid fa-download"></i> Unduh</button>
+      </div>`).join("")}</div>`;
+  }
+
+  function bindPhotos(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-proof-photo]").forEach(async img => {
+      const ref = img.dataset.proofPhoto;
+      if (!ref) return;
+      if (photoUrls.has(ref)) {
+        img.src = photoUrls.get(ref);
+        return;
+      }
+      if (typeof window.getNevPhoto !== "function") return;
+      try {
+        const src = await window.getNevPhoto(ref);
+        if (src) {
+          photoUrls.set(ref, src);
+          if (img.isConnected) img.src = src;
+        } else if (img.isConnected) {
+          img.alt = "Foto tidak tersedia";
+        }
+      } catch {
+        if (img.isConnected) img.alt = "Foto gagal dimuat";
+      }
+    });
+    root.querySelectorAll("[data-lightbox-photo]").forEach(btn => btn.addEventListener("click", () => {
+      const ref = btn.dataset.lightboxPhoto;
+      if (typeof window.showPhotoLightbox === "function") {
+        window.showPhotoLightbox(btn.dataset.lightboxTitle || "Bukti Aspirasi", btn.dataset.lightboxSub || "", "", ref);
+      }
+    }));
+    root.querySelectorAll("[data-dl-photo]").forEach(btn => btn.addEventListener("click", () => {
+      triggerPhotoDownload(btn.dataset.dlPhoto, btn.dataset.dlName || "bukti-aspirasi");
+    }));
+  }
+
+  const formatDate = value => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "-";
+    return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short" }).format(date);
+  };
+  const formatShortDate = value => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "-";
+    return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" }).format(date);
+  };
+
+  function statusBadge(status) {
+    const cls = STATUS_CLASS[status] || "badge-inactive";
+    return `<span class="badge ${cls}">${escapeHtml(status || "Menunggu")}</span>`;
+  }
+
+  function renderStaffList() {
+    const container = $("staffAspirationList");
+    if (!container) return;
+    if (!staffRecords.length) {
+      container.innerHTML = '<div class="complaint-empty">Belum ada aspirasi yang Anda kirim.</div>';
+      return;
+    }
+    container.innerHTML = staffRecords.map(item => `
+      <article class="complaint-ticket">
+        <div class="complaint-ticket-head">
+          <div>
+            <h4>${escapeHtml(item.subject)}</h4>
+            <p class="complaint-meta">${escapeHtml(item.category || "Umum")} &bull; ${escapeHtml(formatDate(item.submittedAt))}</p>
+          </div>
+          ${statusBadge(item.status)}
+        </div>
+        <p class="complaint-body">${escapeHtml(item.message)}</p>
+        ${renderPhotoGalleryHtml(item)}
+        ${item.response ? `<div class="complaint-response"><strong>Tanggapan HRD${item.reviewedByName ? ` (${escapeHtml(item.reviewedByName)})` : ""}:</strong><p>${escapeHtml(item.response)}</p></div>` : ""}
+      </article>`).join("");
+    bindPhotos(container);
+  }
+
+  async function loadStaffAspirations() {
+    const container = $("staffAspirationList");
+    if (container) container.innerHTML = '<div class="complaint-empty">Memuat aspirasi…</div>';
+    try {
+      const result = await window.cloudPost("getAspirations", {}, 1);
+      staffRecords = Array.isArray(result.records) ? result.records : [];
+      staffRecords.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+      renderStaffList();
+    } catch (error) {
+      if (container) container.innerHTML = `<div class="complaint-empty error">${escapeHtml(error.message || "Gagal memuat aspirasi.")}</div>`;
+    }
+  }
+
+  async function submitStaffAspiration(event) {
+    if (event) event.preventDefault();
+    const category = $("staffAspirationCategory")?.value?.trim();
+    const subject = $("staffAspirationSubject")?.value?.trim();
+    const message = $("staffAspirationMessage")?.value?.trim();
+    const btn = $("staffAspirationSubmit");
+    if (!category || !subject || !message || message.length < 10) {
+      notify("Lengkapi kategori, judul, dan detail aspirasi (minimal 10 karakter).", "error");
+      return;
+    }
+    activeDraftRequestId ||= makeRequestId();
+    if (btn) btn.disabled = true;
+    try {
+      const result = await window.cloudPost("submitAspiration", {
+        requestId: activeDraftRequestId, category, subject, message, photos: selectedPhotos
+      }, 1);
+      activeDraftRequestId = null;
+      selectedPhotos = [];
+      renderPhotoPreview();
+      $("staffAspirationForm")?.reset();
+      notify(result.duplicate ? "Aspirasi sudah tercatat." : "Aspirasi berhasil dikirim ke HRD.", "success");
+      await loadStaffAspirations();
+    } catch (error) {
+      notify(`Gagal mengirim aspirasi: ${error.message || error}`, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function saveReview(aspirationId, status, response, button, modalEl) {
+    if (button) button.disabled = true;
+    try {
+      await window.cloudPost("reviewAspiration", { aspirationId, status, response }, 1);
+      notify("Tanggapan aspirasi disimpan.", "success");
+      if (modalEl) modalEl.classList.remove("show");
+      await loadHrdAspirations();
+    } catch (error) {
+      notify(`Gagal menyimpan tanggapan: ${error.message || error}`, "error");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function deleteAspiration(aspirationId) {
+    if (!confirm("Hapus aspirasi ini secara permanen?")) return;
+    try {
+      await window.cloudPost("deleteAspiration", { aspirationId }, 1);
+      notify("Aspirasi dihapus.", "success");
+      await loadHrdAspirations();
+    } catch (error) {
+      notify(`Gagal menghapus aspirasi: ${error.message || error}`, "error");
+    }
+  }
+
+  function getHrdRowLimit(total) {
+    const sel = $("hrdAspirationLimit")?.value || "10";
+    if (sel === "all") return Math.max(1, total);
+    if (sel === "custom") {
+      const n = parseInt($("hrdAspirationCustomLimit")?.value || "10", 10);
+      return Number.isFinite(n) && n > 0 ? Math.min(500, n) : 10;
+    }
+    const n = parseInt(sel, 10);
+    return Number.isFinite(n) && n > 0 ? n : 10;
+  }
+
+  function onHrdAspirationLimitChange() {
+    const sel = $("hrdAspirationLimit")?.value || "10";
+    const custom = $("hrdAspirationCustomLimit");
+    if (custom) {
+      custom.classList.toggle("hidden", sel !== "custom");
+      if (sel === "custom" && !custom.value) custom.value = "15";
+    }
+    renderHrdAspirations(1);
+  }
+
+  async function loadHrdAspirations() {
+    const container = $("hrdAspirationList");
+    if (container) container.innerHTML = '<div class="complaint-empty">Memuat aspirasi staf…</div>';
+    try {
+      const result = await window.cloudPost("getAspirations", {}, 1);
+      hrdRecords = Array.isArray(result.records) ? result.records : [];
+      hrdRecords.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+      renderHrdAspirations(1);
+    } catch (error) {
+      if (container) container.innerHTML = `<div class="complaint-empty error">${escapeHtml(error.message || "Gagal memuat aspirasi.")}</div>`;
+    }
+  }
+
+  function openHrdAspirationModal(item) {
+    let modal = $("hrdAspirationReviewModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "hrdAspirationReviewModal";
+      modal.className = "modal-backdrop";
+      modal.innerHTML = '<div class="modal-box" style="max-width:600px;"><div class="modal-header"><h3>Tindak Lanjut Aspirasi</h3><button type="button" class="modal-close" id="hrdAspirationModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdAspirationModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdAspirationModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdAspirationModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div></div>';
+      document.body.appendChild(modal);
+      const close = () => modal.classList.remove("show");
+      $("hrdAspirationModalClose").addEventListener("click", close);
+      $("hrdAspirationModalCancel").addEventListener("click", close);
+      modal.addEventListener("click", e => { if (e.target === modal) close(); });
+    }
+    const options = ["Menunggu", "Diproses", "Selesai", "Ditolak"]
+      .map(opt => `<option value="${opt}"${item.status === opt ? " selected" : ""}>${opt}</option>`).join("");
+    const bodyEl = $("hrdAspirationModalBody");
+    bodyEl.innerHTML =
+      `<div class="complaint-detail-box">` +
+        `<div class="complaint-meta">${escapeHtml(item.staffName)} (${escapeHtml(item.staffUsername)}) &bull; ${escapeHtml(item.division || "-")} &bull; ${escapeHtml(formatDate(item.submittedAt))}</div>` +
+        `<h4 style="margin:6px 0 4px;">${escapeHtml(item.subject)}</h4>` +
+        `<div style="margin-bottom:8px;">${statusBadge(item.status)} <span class="badge">${escapeHtml(item.category || "Umum")}</span></div>` +
+        `<p class="complaint-body">${escapeHtml(item.message)}</p>` +
+        renderPhotoGalleryHtml(item) +
+      `</div>` +
+      `<div class="complaint-review">` +
+        `<label>Status penanganan<select id="hrdAspirationModalStatus" class="form-control">${options}</select></label>` +
+        `<label>Tanggapan untuk staf<textarea id="hrdAspirationModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis tindak lanjut atau tanggapan HRD…">${escapeHtml(item.response || "")}</textarea></label>` +
+      `</div>`;
+    bindPhotos(bodyEl);
+    const saveBtn = $("hrdAspirationModalSave");
+    saveBtn.onclick = () => saveReview(item.id, $("hrdAspirationModalStatus").value, $("hrdAspirationModalResponse").value.trim(), saveBtn, modal);
+    modal.classList.add("show");
+  }
+
+  function renderHrdAspirations(pageArg) {
+    const container = $("hrdAspirationList");
+    if (!container) return;
+    const filter = $("hrdAspirationFilter")?.value || "Semua";
+    const items = filter === "Semua" ? hrdRecords : hrdRecords.filter(item => item.status === filter);
+    if (!items.length) {
+      container.innerHTML = '<div class="complaint-empty">Tidak ada aspirasi pada filter ini.</div>';
+      return;
+    }
+    const perPage = getHrdRowLimit(items.length);
+    const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+    hrdPage = Math.min(Math.max(1, pageArg || hrdPage || 1), totalPages);
+    const startIdx = (hrdPage - 1) * perPage;
+    const slice = items.slice(startIdx, startIdx + perPage);
+    const endIdx = startIdx + slice.length;
+
+    container.innerHTML =
+      `<div class="complaint-table-meta"><span>Menampilkan <strong>${startIdx + 1}–${endIdx}</strong> dari <strong>${items.length}</strong> aspirasi</span><span>Halaman ${hrdPage} / ${totalPages}</span></div>` +
+      `<div class="table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Pengirim</th><th>Kategori &amp; Judul</th><th>Bukti</th><th>Status</th><th>Aksi</th></tr></thead><tbody>` +
+      slice.map(item => {
+        const photoCount = Array.isArray(item.photos) ? item.photos.length : 0;
+        return `
+        <tr>
+          <td style="white-space:nowrap;">${escapeHtml(formatShortDate(item.submittedAt))}</td>
+          <td><strong>${escapeHtml(item.staffName)}</strong><div style="font-size:12px;color:#666;">${escapeHtml(item.staffUsername)} &bull; ${escapeHtml(item.division || "-")}</div></td>
+          <td><div style="font-weight:700;">${escapeHtml(item.subject)}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.category || "Umum")}${item.response ? " • Sudah ditanggapi" : ""}</div></td>
+          <td>${photoCount ? `<span class="badge"><i class="fa-regular fa-image"></i> ${photoCount} foto</span>` : '<span style="color:#999;">-</span>'}</td>
+          <td>${statusBadge(item.status)}</td>
+          <td><div class="row-actions"><button type="button" class="btn btn-outline btn-review-aspiration" data-id="${escapeHtml(item.id)}"><i class="fa-solid fa-eye"></i> Tinjau</button><button type="button" class="btn btn-danger btn-delete-aspiration" data-id="${escapeHtml(item.id)}" aria-label="Hapus aspirasi"><i class="fa-solid fa-trash"></i></button></div></td>
+        </tr>`;
+      }).join("") +
+      `</tbody></table></div>` +
+      (totalPages > 1 ? `<div class="complaint-pagination"><button type="button" class="btn btn-outline" id="hrdAspPrev" ${hrdPage <= 1 ? "disabled" : ""}>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline" id="hrdAspNext" ${hrdPage >= totalPages ? "disabled" : ""}>Berikutnya &raquo;</button></div>` : "");
+
+    container.querySelectorAll(".btn-review-aspiration").forEach(btn => btn.addEventListener("click", () => {
+      const found = hrdRecords.find(x => x.id === btn.dataset.id);
+      if (found) openHrdAspirationModal(found);
+    }));
+    container.querySelectorAll(".btn-delete-aspiration").forEach(btn => btn.addEventListener("click", () => deleteAspiration(btn.dataset.id)));
+    $("hrdAspPrev")?.addEventListener("click", () => renderHrdAspirations(hrdPage - 1));
+    $("hrdAspNext")?.addEventListener("click", () => renderHrdAspirations(hrdPage + 1));
+  }
+
+  window.previewAspirationPhotos = previewAspirationPhotos;
+  window.loadStaffAspirations = loadStaffAspirations;
+  window.loadHrdAspirations = loadHrdAspirations;
+  window.renderHrdAspirations = renderHrdAspirations;
+  window.onHrdAspirationLimitChange = onHrdAspirationLimitChange;
+  window.submitStaffAspiration = submitStaffAspiration;
 })();

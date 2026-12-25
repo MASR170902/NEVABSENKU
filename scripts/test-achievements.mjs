@@ -120,10 +120,22 @@ function createMockPool(rootState) {
       const match = [...state.achievements.values()].find(r => r.request_id === params[0]);
       return [match ? [{ payload: match.payload, staff_id: match.staff_id }] : [], []];
     }
+    if (q.startsWith("SELECT payload, staff_id FROM complaints WHERE request_id =")) {
+      const match = [...state.complaints.values()].find(r => r.request_id === params[0]);
+      return [match ? [{ payload: match.payload, staff_id: match.staff_id }] : [], []];
+    }
+    if (q.startsWith("SELECT payload, staff_id FROM aspirations WHERE request_id =")) {
+      const match = [...state.aspirations.values()].find(r => r.request_id === params[0]);
+      return [match ? [{ payload: match.payload, staff_id: match.staff_id }] : [], []];
+    }
 
     if (q.startsWith("SELECT owner_id, mime_type, content FROM media WHERE id =")) {
       const m = state.media.get(params[0]);
       return [m ? [{ owner_id: m.owner_id, mime_type: m.mime_type, content: m.content }] : [], []];
+    }
+    if (q.startsWith("SELECT mime_type, file_name, content FROM media WHERE id =")) {
+      const m = state.media.get(params[0]);
+      return [m ? [{ mime_type: m.mime_type, file_name: m.file_name, content: m.content }] : [], []];
     }
 
     if (q.startsWith("INSERT INTO media")) {
@@ -139,17 +151,25 @@ function createMockPool(rootState) {
     }
 
     if (q.includes("FROM attendance WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.photo'))")) {
-      const [mediaUrlA, mediaUrlP, mediaIdPP, mediaIdD, mediaUrlAch, mediaUrlW] = params;
+      const [mediaUrlA, mediaUrlP, mediaIdPP, mediaIdD, mediaUrlAch, mediaUrlCmp, mediaUrlAsp, mediaUrlW] = params;
       const usedInAtt = [...state.attendance.values()].some(r => JSON.parse(r.payload).photo === mediaUrlA);
       const usedInPerm = [...state.permits.values()].some(r => JSON.parse(r.payload).photo === mediaUrlP);
       const usedInPP = [...state.profile_photos.values()].some(r => r.media_id === mediaIdPP);
       const usedInDoc = [...state.documents.values()].some(r => r.payload.includes(mediaIdD));
       const usedInAch = [...state.achievements.values()].some(r => {
+        const parsed = JSON.parse(r.payload);
+        return (Array.isArray(parsed.photos) && parsed.photos.includes(mediaUrlAch)) || parsed.attachment?.mediaUrl === mediaUrlAch;
+      });
+      const usedInCmp = [...state.complaints.values()].some(r => {
         const photos = JSON.parse(r.payload).photos;
-        return Array.isArray(photos) && photos.includes(mediaUrlAch);
+        return Array.isArray(photos) && photos.includes(mediaUrlCmp);
+      });
+      const usedInAsp = [...state.aspirations.values()].some(r => {
+        const photos = JSON.parse(r.payload).photos;
+        return Array.isArray(photos) && photos.includes(mediaUrlAsp);
       });
       const usedInWarn = [...state.warnings.values()].some(r => JSON.parse(r.payload).attachment?.mediaUrl === mediaUrlW);
-      return [[(usedInAtt || usedInPerm || usedInPP || usedInDoc || usedInAch || usedInWarn) ? { in_use: 1 } : { in_use: 0 }], []];
+      return [[(usedInAtt || usedInPerm || usedInPP || usedInDoc || usedInAch || usedInCmp || usedInAsp || usedInWarn) ? { in_use: 1 } : { in_use: 0 }], []];
     }
 
     const selectByIdMatch = q.match(/^SELECT payload FROM (\w+) WHERE id = \?(?: FOR UPDATE)?$/);
@@ -668,6 +688,93 @@ try {
   assert.ok(deleteLog, "Audit log must record achievement.delete");
   assert.equal(deleteLog.entity_type, "achievement", "Audit log entity_type must be achievement");
   console.log("PASS [Delete & Cleanup]: achievement + unreferenced photos deleted; old/other media preserved; audit log verified.");
+
+  /* =========================================================
+     8. ACHIEVEMENT PDF DOCUMENT + ORGANIZER + COMPLAINT/ASPIRATION PROOF PHOTOS
+  ========================================================= */
+  const samplePdfB64 = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n", "utf8").toString("base64");
+  const badDocAch = await callApi("submitAchievement", TOKENS.stafA, {
+    requestId: "REQ-ACH-BAD-PDF",
+    category: "Sertifikasi",
+    level: "Nasional",
+    title: "Sertifikat Invalid PDF",
+    achievementDate: "2026-12-20",
+    description: "Pengajuan uji validasi PDF tidak valid pada achievement.",
+    documentBase64: Buffer.from("NOT-A-PDF", "utf8").toString("base64"),
+    documentFileName: "sertifikat.pdf",
+    documentMimeType: "application/pdf"
+  });
+  assert.equal(badDocAch.status, 400, "Invalid PDF signature must be rejected");
+
+  const docAch = await callApi("submitAchievement", TOKENS.stafA, {
+    requestId: "REQ-ACH-WITH-DOC",
+    category: "Sertifikasi",
+    level: "Internasional",
+    title: "CCNA Certification",
+    achievementDate: "2026-12-20",
+    role: "Peserta",
+    organizer: "Cisco Networking Academy",
+    evidenceUrl: "https://example.com/cert/ccna",
+    description: "Lulus sertifikasi jaringan internasional beserta bukti PDF.",
+    photos: [makeImageDataUrl("image/png", 900, 3)],
+    documentBase64: samplePdfB64,
+    documentFileName: "sertifikat-ccna.pdf",
+    documentMimeType: "application/pdf"
+  });
+  assert.equal(docAch.status, 200);
+  assert.equal(docAch.body.achievement.organizer, "Cisco Networking Academy");
+  assert.ok(docAch.body.achievement.attachment?.mediaUrl?.startsWith("nev-media://"));
+
+  const dlOwner = await callApi("downloadAchievementDocument", TOKENS.stafA, { achievementId: docAch.body.achievement.id });
+  assert.equal(dlOwner.status, 200);
+  assert.equal(dlOwner.body.fileName, "sertifikat-ccna.pdf");
+  assert.equal(dlOwner.body.base64, samplePdfB64);
+  const dlHrd = await callApi("downloadAchievementDocument", TOKENS.hrd, { achievementId: docAch.body.achievement.id });
+  assert.equal(dlHrd.status, 200);
+  assert.equal((await callApi("downloadAchievementDocument", TOKENS.stafB, { achievementId: docAch.body.achievement.id })).status, 403);
+  assert.equal((await callApi("downloadAchievementDocument", TOKENS.koor, { achievementId: docAch.body.achievement.id })).status, 403);
+
+  const docPdfMediaId = docAch.body.achievement.attachment.mediaUrl.replace("nev-media://", "");
+  assert.equal((await callApi("getPhoto", TOKENS.hrd, { fileId: docPdfMediaId })).status, 400, "getPhoto must not serve PDF binary");
+
+  const cmpRes = await callApi("submitComplaint", TOKENS.stafA, {
+    requestId: "REQ-CMP-PHOTO-1",
+    category: "Fasilitas",
+    subject: "AC Ruang Server Bocor",
+    message: "Air menetes dari unit pendingin di ruang server lantai 2.",
+    photos: [makeImageDataUrl("image/jpeg", 900, 4)]
+  });
+  assert.equal(cmpRes.status, 200);
+  assert.equal(cmpRes.body.complaint.photos.length, 1);
+  const cmpPhotoId = cmpRes.body.complaint.photos[0].replace("nev-media://", "");
+  assert.equal((await callApi("getPhoto", TOKENS.stafA, { fileId: cmpPhotoId })).status, 200);
+  assert.equal((await callApi("getPhoto", TOKENS.hrd, { fileId: cmpPhotoId })).status, 200);
+  assert.equal((await callApi("getPhoto", TOKENS.stafB, { fileId: cmpPhotoId })).status, 403);
+  assert.equal((await callApi("getPhoto", TOKENS.koor, { fileId: cmpPhotoId })).status, 403);
+
+  const aspRes = await callApi("submitAspiration", TOKENS.stafA, {
+    requestId: "REQ-ASP-PHOTO-1",
+    category: "Fasilitas",
+    subject: "Meja Kerja Tambahan",
+    message: "Usulan penambahan dua meja kerja baru beserta referensi tata letak.",
+    photos: [makeImageDataUrl("image/webp", 900, 5)]
+  });
+  assert.equal(aspRes.status, 200);
+  assert.equal(aspRes.body.aspiration.photos.length, 1);
+  const aspPhotoId = aspRes.body.aspiration.photos[0].replace("nev-media://", "");
+  assert.equal((await callApi("getPhoto", TOKENS.stafA, { fileId: aspPhotoId })).status, 200);
+  assert.equal((await callApi("getPhoto", TOKENS.hrd, { fileId: aspPhotoId })).status, 200);
+  assert.equal((await callApi("getPhoto", TOKENS.stafB, { fileId: aspPhotoId })).status, 403);
+  assert.equal((await callApi("getPhoto", TOKENS.koor, { fileId: aspPhotoId })).status, 403);
+
+  assert.equal((await callApi("deleteAchievement", TOKENS.hrd, { achievementId: docAch.body.achievement.id })).status, 200);
+  assert.equal((await callApi("deleteComplaint", TOKENS.hrd, { complaintId: cmpRes.body.complaint.id })).status, 200);
+  assert.equal((await callApi("deleteAspiration", TOKENS.hrd, { aspirationId: aspRes.body.aspiration.id })).status, 200);
+  const mediaAfterDeletes = await activeDb.getMediaIds();
+  assert.equal(mediaAfterDeletes.includes(docPdfMediaId), false, "Achievement PDF must be deleted with achievement");
+  assert.equal(mediaAfterDeletes.includes(cmpPhotoId), false, "Complaint proof photo must be deleted with complaint");
+  assert.equal(mediaAfterDeletes.includes(aspPhotoId), false, "Aspiration proof photo must be deleted with aspiration");
+  console.log("PASS [Extended Media]: Achievement PDF download/delete & Complaint/Aspiration optional photo RBAC + cleanup verified.");
 } finally {
   server.close();
   if (mariadbPool) await mariadbPool.end();

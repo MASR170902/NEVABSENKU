@@ -68,7 +68,12 @@ function nevPhotoTransaction(mode,work){
 function storeNevPhoto(key,dataUrl){return nevPhotoTransaction("readwrite",store=>store.put(dataUrl,key));}
 function readNevPhoto(key){return nevPhotoTransaction("readonly",store=>store.get(key));}
 function isNevPhotoRef(value){return typeof value==="string"&&value.startsWith("nev-photo://");}
+function isNevServerMediaRef(value){return typeof value==="string"&&/^nev-media:\/\/[a-f0-9]{48}$/i.test(value.trim());}
 async function getNevPhoto(value){
+  if(isNevServerMediaRef(value)){
+    if(typeof fetchPrivatePhoto==="function") return await fetchPrivatePhoto(value.trim())||"";
+    return "";
+  }
   if(!isNevPhotoRef(value)) return value||"";
   const key=value.slice("nev-photo://".length);
   return await readNevPhoto(key)||"";
@@ -109,6 +114,7 @@ function migrateNevLegacyPhotos(){
 }
 window.getNevPhoto=getNevPhoto;
 window.isNevPhotoRef=isNevPhotoRef;
+window.isNevServerMediaRef=isNevServerMediaRef;
 window.addEventListener("DOMContentLoaded",()=>{
   // Mulai migrasi lebih awal; login dan pemulihan sesi menunggu promise ini.
   migrateNevLegacyPhotos().catch(()=>{});

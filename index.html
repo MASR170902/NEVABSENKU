@@ -1422,8 +1422,8 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 <link rel="stylesheet" href="admin-dashboard.css?v=1" media="print" data-nev-async-css="1">
 <link rel="stylesheet" href="staff-mobile.css?v=13" media="print" data-nev-async-css="1">
 <link rel="stylesheet" href="staff-evaluation.css?v=1" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="complaints.css?v=2" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="achievements.css?v=1" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="complaints.css?v=3" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="achievements.css?v=2" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="evaluations.css?v=2" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="documents.css?v=1" media="print" data-nev-async-css="1">
 <script>
@@ -4168,6 +4168,12 @@ APP
                                 <label for="staffComplaintMessage">Detail Pengaduan</label>
                                 <textarea id="staffComplaintMessage" class="form-control" rows="6" minlength="10" maxlength="3000" placeholder="Jelaskan kejadian, kendala, atau keluhan secara jelas (10–3.000 karakter)." required></textarea>
                             </div>
+                            <div class="form-group">
+                                <label for="staffComplaintPhotos">Foto Pendukung / Bukti <small>(opsional, maksimal 5 foto / total 10 MB)</small></label>
+                                <input id="staffComplaintPhotos" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="previewComplaintPhotos(event)">
+                                <small>Format JPG, PNG, atau WEBP. Foto diperkecil otomatis sebelum dikirim.</small>
+                                <div id="staffComplaintPhotoPreview" class="achievement-photo-preview" aria-live="polite"></div>
+                            </div>
                             <p class="complaint-privacy-note"><i class="fa-solid fa-lock"></i> Pengaduan ini hanya dapat dibaca oleh Anda dan HRD.</p>
                             <button id="staffComplaintSubmit" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Kirim Pengaduan</button>
                         </form>
@@ -4249,6 +4255,12 @@ APP
                                 <label for="staffAspirationMessage">Detail Aspirasi</label>
                                 <textarea id="staffAspirationMessage" class="form-control" rows="6" minlength="10" maxlength="3000" placeholder="Jelaskan ide atau saran Anda (10–3.000 karakter)." required></textarea>
                             </div>
+                            <div class="form-group">
+                                <label for="staffAspirationPhotos">Foto Pendukung / Bukti <small>(opsional, maksimal 5 foto / total 10 MB)</small></label>
+                                <input id="staffAspirationPhotos" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="previewAspirationPhotos(event)">
+                                <small>Format JPG, PNG, atau WEBP. Foto diperkecil otomatis sebelum dikirim.</small>
+                                <div id="staffAspirationPhotoPreview" class="achievement-photo-preview" aria-live="polite"></div>
+                            </div>
                             <p class="complaint-privacy-note"><i class="fa-solid fa-lock"></i> Nama dan identitas akun Anda akan terlihat oleh HRD. Riwayat hanya dapat dilihat oleh Anda dan HRD.</p>
                             <button id="staffAspirationSubmit" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Kirim Aspirasi</button>
                         </form>
@@ -4270,15 +4282,30 @@ APP
                             <div><h3><i class="fa-regular fa-comment-dots"></i> Kotak Masuk Aspirasi</h3><p>Aspirasi staf hanya dapat ditinjau dan ditanggapi oleh HRD.</p></div>
                             <button type="button" class="btn btn-secondary" onclick="loadHrdAspirations()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
                         </div>
-                        <div class="complaint-filter">
-                            <label for="hrdAspirationFilter">Filter status</label>
-                            <select id="hrdAspirationFilter" class="form-control" onchange="renderHrdAspirations()">
-                                <option value="Semua">Semua status</option>
-                                <option value="Menunggu">Menunggu</option>
-                                <option value="Diproses">Diproses</option>
-                                <option value="Selesai">Selesai</option>
-                                <option value="Ditolak">Ditolak</option>
-                            </select>
+                        <div class="complaint-hrd-toolbar">
+                            <div class="complaint-filter">
+                                <label for="hrdAspirationFilter">Filter status</label>
+                                <select id="hrdAspirationFilter" class="form-control" onchange="renderHrdAspirations(1)">
+                                    <option value="Semua">Semua status</option>
+                                    <option value="Menunggu">Menunggu</option>
+                                    <option value="Diproses">Diproses</option>
+                                    <option value="Selesai">Selesai</option>
+                                    <option value="Ditolak">Ditolak</option>
+                                </select>
+                            </div>
+                            <div class="complaint-filter">
+                                <label for="hrdAspirationLimit">Tampilkan baris</label>
+                                <select id="hrdAspirationLimit" class="form-control" onchange="onHrdAspirationLimitChange()">
+                                    <option value="10" selected>10 baris</option>
+                                    <option value="20">20 baris</option>
+                                    <option value="25">25 baris</option>
+                                    <option value="50">50 baris</option>
+                                    <option value="100">100 baris</option>
+                                    <option value="all">Semua baris</option>
+                                    <option value="custom">Atur jumlah sendiri…</option>
+                                </select>
+                                <input id="hrdAspirationCustomLimit" type="number" min="1" max="500" class="form-control hidden" style="max-width:110px;" placeholder="Jumlah" oninput="renderHrdAspirations(1)">
+                            </div>
                         </div>
                         <div id="hrdAspirationList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat aspirasi staf…</div></div>
                     </section>
@@ -4301,8 +4328,13 @@ APP
                                 <div class="form-group"><label for="staffAchievementDate">Tanggal Pencapaian</label><input id="staffAchievementDate" class="form-control" type="date" required></div>
                                 <div class="form-group"><label for="staffAchievementRole">Peran Anda <small>(opsional)</small></label><input id="staffAchievementRole" class="form-control" maxlength="160" placeholder="Contoh: Ketua tim"></div>
                             </div>
+                            <div class="form-row achievements-form-grid">
+                                <div class="form-group"><label for="staffAchievementOrganizer">Penyelenggara / Instansi <small>(opsional)</small></label><input id="staffAchievementOrganizer" class="form-control" maxlength="160" placeholder="Contoh: Kemendikbud / Dicoding / NEV"></div>
+                                <div class="form-group"><label for="staffAchievementEvidenceUrl">Tautan Bukti / Sertifikat <small>(opsional)</small></label><input id="staffAchievementEvidenceUrl" class="form-control" type="url" maxlength="500" placeholder="https://..."></div>
+                            </div>
                             <div class="form-group"><label for="staffAchievementDescription">Deskripsi</label><textarea id="staffAchievementDescription" class="form-control" rows="5" minlength="10" maxlength="3000" placeholder="Jelaskan pencapaian dan hasilnya (10–3.000 karakter)." required></textarea></div>
                             <div class="form-group"><label for="staffAchievementPhotos">Foto Bukti <small>(opsional, maksimal 5 foto / total 10 MB)</small></label><input id="staffAchievementPhotos" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="previewAchievementPhotos(event)"><small>Format JPG, PNG, atau WEBP. Foto akan diperkecil sebelum disimpan.</small><div id="staffAchievementPhotoPreview" class="achievement-photo-preview" aria-live="polite"></div></div>
+                            <div class="form-group"><label for="staffAchievementDocument">Dokumen Sertifikat / Piagam <small>(opsional, PDF maks. 3 MB)</small></label><input id="staffAchievementDocument" class="form-control" type="file" accept="application/pdf,.pdf" onchange="previewAchievementDocument(event)"><small>Format PDF maksimal 3 MiB. Dapat diunduh kembali oleh Anda dan HRD.</small><div id="staffAchievementDocPreview" class="achievement-doc-preview" aria-live="polite"></div></div>
                             <p class="complaint-privacy-note"><i class="fa-solid fa-shield-halved"></i> Pengajuan akan berstatus Menunggu sampai diverifikasi oleh HRD.</p>
                             <button id="staffAchievementSubmit" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Kirim Pencapaian</button>
                         </form>
@@ -4312,7 +4344,7 @@ APP
             </section>
 
             <section id="page-hrd-achievements" class="page">
-                <div class="complaints-page achievements-page"><section class="section-card"><div class="section-header"><div><h3><i class="fa-solid fa-trophy"></i> Verifikasi NEV Achievements</h3><p>Periksa dan tindak lanjuti pengajuan pencapaian staf.</p></div><button type="button" class="btn btn-secondary" onclick="loadHrdAchievements()"><i class="fa-solid fa-rotate"></i> Muat ulang</button></div><div class="complaint-filter"><label for="hrdAchievementFilter">Filter status</label><select id="hrdAchievementFilter" class="form-control" onchange="renderHrdAchievements()"><option>Semua</option><option>Menunggu</option><option>Disetujui</option><option>Perlu Perbaikan</option><option>Ditolak</option></select></div><div id="hrdAchievementList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat pengajuan pencapaian…</div></div></section></div>
+                <div class="complaints-page achievements-page"><section class="section-card"><div class="section-header"><div><h3><i class="fa-solid fa-trophy"></i> Verifikasi NEV Achievements</h3><p>Periksa dan tindak lanjuti pengajuan pencapaian staf.</p></div><button type="button" class="btn btn-secondary" onclick="loadHrdAchievements()"><i class="fa-solid fa-rotate"></i> Muat ulang</button></div><div class="complaint-hrd-toolbar"><div class="complaint-filter"><label for="hrdAchievementFilter">Filter status</label><select id="hrdAchievementFilter" class="form-control" onchange="renderHrdAchievements(1)"><option value="Semua">Semua status</option><option value="Menunggu">Menunggu</option><option value="Disetujui">Disetujui</option><option value="Perlu Perbaikan">Perlu Perbaikan</option><option value="Ditolak">Ditolak</option></select></div><div class="complaint-filter"><label for="hrdAchievementLimit">Tampilkan baris</label><select id="hrdAchievementLimit" class="form-control" onchange="onHrdAchievementLimitChange()"><option value="10" selected>10 baris</option><option value="20">20 baris</option><option value="25">25 baris</option><option value="50">50 baris</option><option value="100">100 baris</option><option value="all">Semua baris</option><option value="custom">Atur jumlah sendiri…</option></select><input id="hrdAchievementCustomLimit" type="number" min="1" max="500" class="form-control hidden" style="max-width:110px;" placeholder="Jumlah" oninput="renderHrdAchievements(1)"></div></div><div id="hrdAchievementList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat pengajuan pencapaian…</div></div></section></div>
             </section>
 
             <section id="page-hrd-evaluations" class="page">
@@ -6844,10 +6876,12 @@ function normalizePhotoUrl(url){
 /* Foto bukti izin/sakit bersifat privat: tidak ada link publik, diambil lewat server. */
 function isPrivatePhoto(url){
   if(!url) return false;
-  if(typeof isNevPhotoRef==="function" && isNevPhotoRef(url)) return true;
+  const value = String(url).trim();
+  if(/^nev-media:\/\/[a-f0-9]{48}$/i.test(value)) return true;
+  if(typeof isNevPhotoRef==="function" && isNevPhotoRef(value)) return true;
   const permits = load(DB.permits) || [];
   const attendance = load(DB.attendance) || [];
-  return permits.some(p => p.photo === url) || attendance.some(a => a.photo === url);
+  return permits.some(p => p.photo === value) || attendance.some(a => a.photo === value);
 }
 
 /* Tanggal hari ini menurut WIB (format YYYY-MM-DD), bukan UTC. */
@@ -6927,6 +6961,25 @@ const nevPhotoObserver=new MutationObserver(records=>{
 });
 nevPhotoObserver.observe(document.documentElement,{childList:true,subtree:true});
 
+function downloadDataUrlFile(dataUrl, baseName){
+    const match = String(dataUrl || "").match(/^data:([^;]+);base64,(.+)$/);
+    if(!match) return false;
+    const mime = match[1].toLowerCase();
+    const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "application/pdf" ? "pdf" : "jpg";
+    const safeName = String(baseName || "file").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "file";
+    const fileName = /\.[A-Za-z0-9]{2,5}$/.test(safeName) ? safeName : `${safeName}.${ext}`;
+    const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return true;
+}
+
 function showPhotoLightbox(title, subtitle, note, photo){
     closePhotoLightbox();
 
@@ -6938,7 +6991,11 @@ function showPhotoLightbox(title, subtitle, note, photo){
     overlay.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:16px;";
     overlay.innerHTML = `
         <div style="max-width:720px;width:100%;max-height:100%;overflow:auto;text-align:center;color:#fff;">
-            <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px;">
+                <button type="button" id="photoLightboxDownload" hidden
+                    style="background:#b80710;color:#fff;border:0;border-radius:999px;padding:0 14px;height:36px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                    <i class="fa-solid fa-download"></i> Unduh Foto
+                </button>
                 <button type="button" onclick="closePhotoLightbox()"
                     style="background:#fff;color:#111;border:0;border-radius:999px;width:36px;height:36px;font-size:18px;cursor:pointer;">
                     <i class="fa-solid fa-xmark"></i>
@@ -6960,10 +7017,16 @@ function showPhotoLightbox(title, subtitle, note, photo){
 
     const img = overlay.querySelector("#photoLightboxImg");
     const err = overlay.querySelector("#photoLightboxError");
+    const dlBtn = overlay.querySelector("#photoLightboxDownload");
+    const enableDownload = src => {
+        if(!dlBtn || !src || !/^data:image\//i.test(src)) return;
+        dlBtn.hidden = false;
+        dlBtn.onclick = () => downloadDataUrlFile(src, (title || "bukti-foto") + "-" + Date.now());
+    };
 
     if(privatePhoto){
         fetchPrivatePhoto(photo)
-            .then(dataUrl => { img.src = dataUrl; })
+            .then(dataUrl => { img.src = dataUrl; enableDownload(dataUrl); })
             .catch(() => { img.style.display = "none"; err.style.display = "block"; });
         return;
     }
@@ -6971,10 +7034,11 @@ function showPhotoLightbox(title, subtitle, note, photo){
     let i = 0;
     img.onerror = ()=>{
         i++;
-        if(i < list.length){ img.src = list[i]; }
+        if(i < list.length){ img.src = list[i]; enableDownload(list[i]); }
         else { img.style.display = "none"; err.style.display = "block"; }
     };
     img.src = list[0];
+    enableDownload(list[0]);
 }
 
 async function viewProofPhoto(id){
@@ -9053,16 +9117,16 @@ function consumePendingAttendance(){
 <script defer src="staff-evaluation.js?v=1"></script>
 
 <!-- File tambahan: sinkronisasi terpusat ke backend MariaDB -->
-<script defer src="cloud-sync.js?v=4"></script>
+<script defer src="cloud-sync.js?v=5"></script>
 
 <!-- File tambahan: Surat Peringatan (SP) dari HRD ke staf / Koor KP -->
 <script defer src="sp-warning.js?v=2"></script>
 <script defer src="notifications.js?v=3"></script>
 <script defer src="priority-suite.js?v=1"></script>
 <script defer src="documents.js?v=1"></script>
-<script defer src="complaints.js?v=3"></script>
-<script defer src="aspirations.js?v=2"></script>
-<script defer src="achievements.js?v=2"></script>
+<script defer src="complaints.js?v=4"></script>
+<script defer src="aspirations.js?v=3"></script>
+<script defer src="achievements.js?v=3"></script>
 <script defer src="evaluations.js?v=2"></script>
 
 </body>

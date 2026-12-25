@@ -1,99 +1,490 @@
-/* NEV Achievements — pengajuan pencapaian staf dan verifikasi HRD. */
-(function(){
- "use strict";
- const $=id=>document.getElementById(id);
- const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- const statusClass={Menunggu:"waiting",Disetujui:"completed","Perlu Perbaikan":"processing",Ditolak:"rejected"};
- const statuses=["Menunggu","Disetujui","Perlu Perbaikan","Ditolak"];
- let staffRecords=[],hrdRecords=[],selectedPhotos=[];
- function dateLabel(value){
-  const date=new Date(value);
-  if(!Number.isFinite(date.getTime()))return String(value||"-");
-  return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeZone:"Asia/Jakarta"}).format(date);
- }
- function statusBadge(status){return '<span class="complaint-status '+(statusClass[status]||"waiting")+'">'+esc(status||"Menunggu")+'</span>';}
- function messageHtml(value){return esc(value).replace(/\r?\n/g,"<br>");}
- function empty(message){return '<div class="complaint-empty"><i class="fa-regular fa-folder-open"></i><strong>'+esc(message)+'</strong></div>';}
- function sortNewest(records){return records.slice().sort((a,b)=>new Date(b.submittedAt||0)-new Date(a.submittedAt||0));}
- function achievementMeta(item){return esc(item.category)+" · "+esc(item.level)+" · "+esc(dateLabel(item.achievementDate));}
- function evidence(item){return item.evidenceUrl?'<p><a href="'+esc(item.evidenceUrl)+'" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-link"></i> Buka bukti pencapaian</a></p>':'';}
- function photoGallery(item){
-  const photos=Array.isArray(item.photos)?item.photos.filter(Boolean):[];
-  if(!photos.length)return "";
-  return '<div class="achievement-gallery" aria-label="Foto bukti pencapaian">'+photos.map((photo,index)=>'<div class="achievement-photo-item"><button type="button" class="achievement-photo-button" data-achievement-photo="'+esc(photo)+'" aria-label="Buka foto bukti '+(index+1)+'"><img data-achievement-photo="'+esc(photo)+'" alt="Bukti pencapaian '+(index+1)+'" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button><button type="button" class="achievement-photo-download" data-achievement-download="'+esc(photo)+'" data-achievement-index="'+(index+1)+'" title="Download foto" aria-label="Download foto bukti '+(index+1)+'"><i class="fa-solid fa-download"></i></button></div>').join("")+'</div>';
- }
- function card(item,review){
-  return '<article class="complaint-ticket achievement-ticket" data-achievement-id="'+esc(item.id)+'">'+
-   '<div class="complaint-ticket-heading"><div><span class="complaint-category">'+achievementMeta(item)+'</span><h4>'+esc(item.title)+'</h4><small>'+esc(review?item.staffName:item.role||"")+(review?" · "+esc(item.staffUsername)+" · "+esc(item.division||"-"):"")+'</small></div>'+statusBadge(item.status)+'</div>'+
-   '<p class="complaint-ticket-message">'+messageHtml(item.description)+'</p>'+
-   (item.role?'<p class="achievement-detail"><strong>Peran:</strong> '+esc(item.role)+'</p>':'')+evidence(item)+photoGallery(item)+
-   (item.response?'<div class="complaint-response"><strong><i class="fa-solid fa-reply"></i> Tanggapan HRD</strong><p>'+messageHtml(item.response)+'</p>'+(item.reviewedAt?'<small>'+esc(dateLabel(item.reviewedAt))+'</small>':'')+'</div>':'<div class="complaint-awaiting">Menunggu verifikasi HRD.</div>')+
-   (review?reviewForm(item):'')+'</article>';
- }
- function reviewForm(item){
-  const options=statuses.map(status=>'<option value="'+status+'"'+(item.status===status?' selected':'')+'>'+status+'</option>').join("");
-  return '<div class="complaint-review-form"><label>Status verifikasi<select class="form-control achievement-review-status">'+options+'</select></label><label>Catatan untuk staf<textarea class="form-control achievement-review-response" maxlength="2000" rows="3" placeholder="Tulis catatan verifikasi…">'+esc(item.response||"")+'</textarea></label><div class="complaint-action-row"><button type="button" class="btn btn-primary achievement-review-save"><i class="fa-solid fa-floppy-disk"></i> Simpan verifikasi</button><button type="button" class="btn btn-danger achievement-delete"><i class="fa-solid fa-trash"></i> Hapus</button></div></div>';
- }
- function showError(id,message){const box=$(id);if(box)box.innerHTML='<div class="complaint-empty complaint-error">'+esc(message)+'</div>';}
- function bindPhotos(container){
-  container?.querySelectorAll(".achievement-photo-button").forEach(button=>button.addEventListener("click",async()=>{
-   try{const source=await getNevPhoto(button.dataset.achievementPhoto);if(source&&typeof showPhotoLightbox==="function")showPhotoLightbox("Bukti NEV Achievements","", "", source);}
-   catch(error){toast("Foto bukti tidak dapat dibuka.","error");}
-  }));
-  container?.querySelectorAll(".achievement-photo-download").forEach(button=>button.addEventListener("click",async()=>{
-   try{const source=await getNevPhoto(button.dataset.achievementDownload);if(!source)throw new Error("Foto tidak tersedia.");const link=document.createElement("a");link.href=source;link.download="nev-achievement-"+(button.dataset.achievementIndex||"foto")+".jpg";document.body.appendChild(link);link.click();link.remove();}
-   catch(error){toast("Foto bukti tidak dapat diunduh.","error");}
-  }));
-  container?.querySelectorAll("img[data-achievement-photo]").forEach(async img=>{try{const source=await getNevPhoto(img.dataset.achievementPhoto);if(source)img.src=source;}catch(error){}});
- }
- function readPhoto(file){
-  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Foto tidak dapat dibaca."));reader.onload=()=>{const image=new Image();image.onerror=()=>reject(new Error("Format foto tidak dapat dibuka."));image.onload=()=>{const max=1600,scale=Math.min(1,max/Math.max(image.width,image.height)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));const context=canvas.getContext("2d");if(!context)return reject(new Error("Browser tidak mendukung pemrosesan foto."));context.fillStyle="#fff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL("image/jpeg",.84));};image.src=reader.result;};reader.readAsDataURL(file);});
- }
- window.previewAchievementPhotos=async function(event){
-  const input=event?.target,files=Array.from(input?.files||[]),preview=$("staffAchievementPhotoPreview");selectedPhotos=[];
-  if(files.length>5){toast("Maksimal 5 foto bukti.","error");if(input)input.value="";if(preview)preview.innerHTML="";return;}
-  if(files.some(file=>!/^image\/(jpeg|png|webp)$/i.test(file.type))){toast("Gunakan foto JPG, PNG, atau WEBP.","error");if(input)input.value="";if(preview)preview.innerHTML="";return;}
-  if(files.some(file=>file.size>3*1024*1024)||files.reduce((sum,file)=>sum+file.size,0)>10*1024*1024){toast("Ukuran foto maksimal 3 MB per foto dan 10 MB total.","error");if(input)input.value="";if(preview)preview.innerHTML="";return;}
-  try{selectedPhotos=await Promise.all(files.map(readPhoto));if(preview)preview.innerHTML='<span class="achievement-photo-count">'+selectedPhotos.length+' foto siap diunggah</span>'+selectedPhotos.map((photo,index)=>'<figure><img src="'+photo+'" alt="Pratinjau foto '+(index+1)+'"><figcaption>Foto '+(index+1)+'</figcaption></figure>').join("");}
-  catch(error){selectedPhotos=[];if(input)input.value="";if(preview)preview.innerHTML="";toast(error.message||"Foto gagal diproses.","error");}
- };
- window.loadStaffAchievements=async function(){
-  if(!currentUser||currentUser.role!=="STAF")return;
-  const box=$("staffAchievementList");if(box)box.innerHTML='<div class="complaint-empty">Memuat pencapaian…</div>';
-  try{const result=await cloudPost("getAchievements",{},1);if(!result?.ok)throw new Error(result?.error||"Data pencapaian tidak dapat dimuat.");staffRecords=sortNewest(Array.isArray(result.records)?result.records:[]);renderStaff();}
-  catch(error){showError("staffAchievementList","Gagal memuat pencapaian: "+friendlyCloudError(error));}
- };
- function renderStaff(){const box=$("staffAchievementList");if(!box)return;box.innerHTML=staffRecords.length?staffRecords.map(item=>card(item,false)).join(""):empty("Belum ada pencapaian");bindPhotos(box);}
- window.submitStaffAchievement=async function(event){
-  event.preventDefault();if(!currentUser||currentUser.role!=="STAF"){toast("Akses NEV Achievements hanya tersedia untuk akun STAF.","error");return;}
-  const form=$("staffAchievementForm"),button=$("staffAchievementSubmit");
-  if(!form.dataset.pendingRequestId){const id=window.crypto?.randomUUID?window.crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2);form.dataset.pendingRequestId="ACH-"+id;}
-  const data={requestId:form.dataset.pendingRequestId,category:$("staffAchievementCategory").value,level:$("staffAchievementLevel").value,title:$("staffAchievementTitle").value.trim(),achievementDate:$("staffAchievementDate").value,role:$("staffAchievementRole").value.trim(),description:$("staffAchievementDescription").value.trim(),evidenceUrl:"",photos:selectedPhotos};
-  if(data.description.length<10){toast("Deskripsi pencapaian minimal 10 karakter.","error");return;}
-  if(data.evidenceUrl&&!/^https:\/\//i.test(data.evidenceUrl)){toast("Tautan bukti harus menggunakan HTTPS.","error");return;}
-  button.disabled=true;button.setAttribute("aria-busy","true");
-  try{const result=await cloudPost("submitAchievement",data,1);if(!result?.ok)throw new Error(result?.error||"Pencapaian gagal dikirim.");form.reset();selectedPhotos=[];$("staffAchievementPhotoPreview").innerHTML="";delete form.dataset.pendingRequestId;toast("Pencapaian berhasil dikirim untuk diverifikasi HRD.","success");await loadStaffAchievements();}
-  catch(error){toast("Gagal mengirim pencapaian: "+friendlyCloudError(error),"error");}
-  finally{button.disabled=false;button.removeAttribute("aria-busy");}
- };
- window.loadHrdAchievements=async function(){
-  if(!currentUser||currentUser.role!=="HRD")return;const box=$("hrdAchievementList");if(box)box.innerHTML='<div class="complaint-empty">Memuat pengajuan pencapaian…</div>';
-  try{const result=await cloudPost("getAchievements",{},1);if(!result?.ok)throw new Error(result?.error||"Daftar pencapaian tidak dapat dimuat.");hrdRecords=sortNewest(Array.isArray(result.records)?result.records:[]);renderHrdAchievements();}
-  catch(error){showError("hrdAchievementList","Gagal memuat pencapaian: "+friendlyCloudError(error));}
- };
- window.renderHrdAchievements=function(){
-  const box=$("hrdAchievementList");if(!box)return;const filter=$("hrdAchievementFilter")?.value||"Semua";const rows=hrdRecords.filter(item=>filter==="Semua"||item.status===filter);box.innerHTML=rows.length?rows.map(item=>card(item,true)).join(""):empty("Tidak ada pengajuan pencapaian");bindPhotos(box);
-  box.querySelectorAll(".achievement-review-save").forEach(button=>button.addEventListener("click",()=>saveReview(button.closest(".achievement-ticket"))));
-  box.querySelectorAll(".achievement-delete").forEach(button=>button.addEventListener("click",()=>deleteAchievement(button.closest(".achievement-ticket"))));
- };
- async function saveReview(cardEl){
-  const id=cardEl?.dataset.achievementId;if(!id)return;const button=cardEl.querySelector(".achievement-review-save");button.disabled=true;
-  try{const result=await cloudPost("reviewAchievement",{achievementId:id,status:cardEl.querySelector(".achievement-review-status").value,response:cardEl.querySelector(".achievement-review-response").value.trim()},1);if(!result?.ok)throw new Error(result?.error||"Verifikasi gagal disimpan.");toast("Verifikasi pencapaian berhasil disimpan.","success");await loadHrdAchievements();}
-  catch(error){toast("Gagal menyimpan verifikasi: "+friendlyCloudError(error),"error");}finally{if(button.isConnected)button.disabled=false;}
- }
- async function deleteAchievement(cardEl){
-  if(!cardEl||!confirm("Hapus pengajuan pencapaian ini secara permanen?"))return;const button=cardEl.querySelector(".achievement-delete");button.disabled=true;
-  try{const result=await cloudPost("deleteAchievement",{achievementId:cardEl.dataset.achievementId},1);if(!result?.ok)throw new Error(result?.error||"Pencapaian gagal dihapus.");toast("Pencapaian berhasil dihapus.","success");await loadHrdAchievements();}
-  catch(error){toast("Gagal menghapus pencapaian: "+friendlyCloudError(error),"error");}finally{if(button.isConnected)button.disabled=false;}
- }
+/* NEV Achievements STAF <-> HRD (foto & dokumen PDF dapat dilihat + diunduh, tabel HRD + batas baris). */
+(() => {
+  const STATUS_CLASS = { Menunggu: "badge-inactive", Disetujui: "badge-active", "Perlu Perbaikan": "badge-warning", Ditolak: "badge-inactive" };
+  let staffRecords = [];
+  let hrdRecords = [];
+  let activeDraftRequestId = null;
+  let selectedPhotos = [];
+  let selectedDocument = null;
+  let hrdPage = 1;
+  const photoUrls = new Map();
+  const MAX_PHOTOS = 5;
+  const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+  const MAX_PDF_BYTES = 3 * 1024 * 1024;
+
+  const $ = id => document.getElementById(id);
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+  const notify = (msg, type) => typeof window.toast === "function" && window.toast(msg, type);
+  const dataUrlBytes = dataUrl => {
+    const b64 = String(dataUrl || "").split(",")[1] || "";
+    return Math.floor((b64.length * 3) / 4);
+  };
+  const safeSlug = text => String(text || "pencapaian").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "pencapaian";
+
+  function makeRequestId() {
+    return window.crypto?.randomUUID ? `REQ-${window.crypto.randomUUID()}` : `REQ-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  }
+
+  function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        return reject(new Error("Format foto harus JPG, PNG, atau WEBP."));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Foto gagal dibaca."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("File gambar tidak valid."));
+        img.onload = () => {
+          const maxDim = 1280;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          const out = canvas.toDataURL("image/jpeg", 0.8);
+          if (dataUrlBytes(out) > 3 * 1024 * 1024) return reject(new Error("Ukuran foto melebihi 3 MiB."));
+          resolve(out);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readPdfFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return resolve(null);
+      if ((file.type && file.type !== "application/pdf") || !/\.pdf$/i.test(file.name)) {
+        return reject(new Error("Dokumen harus berformat PDF."));
+      }
+      if (file.size > MAX_PDF_BYTES) {
+        return reject(new Error("Ukuran dokumen PDF maksimal 3 MiB."));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Dokumen PDF gagal dibaca."));
+      reader.onload = () => resolve({
+        fileName: file.name,
+        mimeType: "application/pdf",
+        fileSize: file.size,
+        base64: String(reader.result || "").split(",")[1] || ""
+      });
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderPhotoPreview() {
+    const box = $("staffAchievementPhotoPreview");
+    if (!box) return;
+    box.innerHTML = selectedPhotos.map((src, idx) =>
+      `<span class="achievement-thumb-wrap"><img src="${src}" class="achievement-thumb" alt="Pratinjau foto ${idx + 1}"><button type="button" class="achievement-thumb-remove" data-rm-photo="${idx}" aria-label="Hapus foto ${idx + 1}">×</button></span>`
+    ).join("");
+    box.querySelectorAll("[data-rm-photo]").forEach(btn => btn.addEventListener("click", () => {
+      selectedPhotos.splice(Number(btn.dataset.rmPhoto), 1);
+      renderPhotoPreview();
+    }));
+  }
+
+  function renderDocumentPreview() {
+    const box = $("staffAchievementDocPreview");
+    if (!box) return;
+    if (!selectedDocument) {
+      box.innerHTML = "";
+      return;
+    }
+    const kb = Math.max(1, Math.round((selectedDocument.fileSize || 0) / 1024));
+    box.innerHTML = `<span class="achievement-doc-chip"><i class="fa-solid fa-file-pdf"></i> <span>${escapeHtml(selectedDocument.fileName)} (${kb} KB)</span><button type="button" class="achievement-doc-remove" id="staffAchievementDocRemove" aria-label="Hapus dokumen PDF">×</button></span>`;
+    $("staffAchievementDocRemove")?.addEventListener("click", () => {
+      selectedDocument = null;
+      const input = $("staffAchievementDocument");
+      if (input) input.value = "";
+      renderDocumentPreview();
+    });
+  }
+
+  async function previewAchievementPhotos(event) {
+    const files = Array.from(event?.target?.files || []);
+    if (!files.length) return;
+    if (selectedPhotos.length + files.length > MAX_PHOTOS) {
+      notify(`Maksimal ${MAX_PHOTOS} foto bukti dapat diunggah.`, "error");
+      event.target.value = "";
+      return;
+    }
+    try {
+      for (const file of files) {
+        const compressed = await compressImage(file);
+        const total = selectedPhotos.reduce((sum, src) => sum + dataUrlBytes(src), 0) + dataUrlBytes(compressed);
+        if (total > MAX_TOTAL_BYTES) {
+          notify("Total ukuran foto bukti maksimal 10 MiB.", "error");
+          break;
+        }
+        selectedPhotos.push(compressed);
+      }
+      renderPhotoPreview();
+    } catch (error) {
+      notify(error?.message || "Foto gagal diproses.", "error");
+    }
+    event.target.value = "";
+  }
+
+  async function previewAchievementDocument(event) {
+    const file = event?.target?.files?.[0] || null;
+    if (!file) {
+      selectedDocument = null;
+      renderDocumentPreview();
+      return;
+    }
+    try {
+      selectedDocument = await readPdfFile(file);
+      renderDocumentPreview();
+    } catch (error) {
+      selectedDocument = null;
+      event.target.value = "";
+      renderDocumentPreview();
+      notify(error?.message || "Dokumen gagal diproses.", "error");
+    }
+  }
+
+  async function triggerPhotoDownload(ref, baseName) {
+    try {
+      let src = photoUrls.get(ref);
+      if (!src && typeof window.getNevPhoto === "function") src = await window.getNevPhoto(ref);
+      if (!src || !/^data:image\//i.test(src)) throw new Error("Foto belum tersedia untuk diunduh.");
+      photoUrls.set(ref, src);
+      if (typeof window.downloadDataUrlFile === "function") {
+        window.downloadDataUrlFile(src, baseName);
+      } else {
+        const a = document.createElement("a");
+        a.href = src;
+        a.download = `${safeSlug(baseName)}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    } catch (error) {
+      notify(`Gagal mengunduh foto: ${error?.message || error}`, "error");
+    }
+  }
+
+  async function downloadAchievementDocument(achievementId, fallbackName = "sertifikat-pencapaian.pdf") {
+    try {
+      const result = await window.cloudPost("downloadAchievementDocument", { achievementId }, 1);
+      if (!result?.base64) throw new Error("Dokumen tidak tersedia.");
+      const bytes = Uint8Array.from(atob(result.base64), c => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = result.fileName || fallbackName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      notify(`Gagal mengunduh dokumen: ${error?.message || error}`, "error");
+    }
+  }
+
+  function renderAttachmentsHtml(item) {
+    const photos = Array.isArray(item.photos) ? item.photos : [];
+    const base = `pencapaian-${safeSlug(item.title)}`;
+    const gallery = photos.length
+      ? `<div class="achievement-gallery">${photos.map((photo, index) => `
+          <div class="achievement-photo-item">
+            <button type="button" class="achievement-photo-btn" data-lightbox-photo="${escapeHtml(photo)}" data-lightbox-title="${escapeHtml(item.title || "Bukti Pencapaian")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto ${index + 1}`)}" aria-label="Lihat foto bukti ${index + 1}">
+              <img class="proof-thumb" data-ach-photo="${escapeHtml(photo)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti pencapaian ${index + 1}">
+            </button>
+            <button type="button" class="btn btn-outline achievement-photo-dl" data-dl-photo="${escapeHtml(photo)}" data-dl-name="${escapeHtml(`${base}-${index + 1}`)}" title="Unduh foto ${index + 1}"><i class="fa-solid fa-download"></i> Unduh</button>
+          </div>`).join("")}</div>`
+      : "";
+    const docBtn = item.attachment?.mediaUrl
+      ? `<div class="achievement-doc-actions"><button type="button" class="btn btn-outline btn-download-ach-doc" data-doc-id="${escapeHtml(item.id)}" data-doc-name="${escapeHtml(item.attachment.fileName || `${base}.pdf`)}"><i class="fa-solid fa-file-pdf"></i> Unduh Dokumen (${escapeHtml(item.attachment.fileName || "PDF")})</button></div>`
+      : "";
+    const linkHtml = item.evidenceUrl && /^https:\/\//i.test(item.evidenceUrl)
+      ? `<div class="achievement-link-row"><i class="fa-solid fa-link"></i> <a href="${escapeHtml(item.evidenceUrl)}" target="_blank" rel="noopener noreferrer">Buka tautan bukti eksternal</a></div>`
+      : "";
+    return `${linkHtml}${docBtn}${gallery}`;
+  }
+
+  function bindInteractive(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-ach-photo]").forEach(async img => {
+      const ref = img.dataset.achPhoto;
+      if (!ref) return;
+      if (photoUrls.has(ref)) {
+        img.src = photoUrls.get(ref);
+        return;
+      }
+      if (typeof window.getNevPhoto !== "function") return;
+      try {
+        const src = await window.getNevPhoto(ref);
+        if (src) {
+          photoUrls.set(ref, src);
+          if (img.isConnected) img.src = src;
+        } else if (img.isConnected) {
+          img.alt = "Foto tidak tersedia";
+        }
+      } catch {
+        if (img.isConnected) img.alt = "Foto gagal dimuat";
+      }
+    });
+    root.querySelectorAll("[data-lightbox-photo]").forEach(btn => btn.addEventListener("click", () => {
+      if (typeof window.showPhotoLightbox === "function") {
+        window.showPhotoLightbox(btn.dataset.lightboxTitle || "Bukti Pencapaian", btn.dataset.lightboxSub || "", "", btn.dataset.lightboxPhoto);
+      }
+    }));
+    root.querySelectorAll("[data-dl-photo]").forEach(btn => btn.addEventListener("click", () => {
+      triggerPhotoDownload(btn.dataset.dlPhoto, btn.dataset.dlName || "bukti-pencapaian");
+    }));
+    root.querySelectorAll(".btn-download-ach-doc").forEach(btn => btn.addEventListener("click", () => {
+      downloadAchievementDocument(btn.dataset.docId, btn.dataset.docName);
+    }));
+  }
+
+  const statusBadge = status => `<span class="badge ${STATUS_CLASS[status] || "badge-inactive"}">${escapeHtml(status || "Menunggu")}</span>`;
+  const formatDate = value => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value || "-";
+    return new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium" }).format(date);
+  };
+
+  function metaLine(item) {
+    const parts = [item.category, item.level, formatDate(item.achievementDate || item.submittedAt)];
+    if (item.role) parts.push(`Peran: ${item.role}`);
+    if (item.organizer) parts.push(`Penyelenggara: ${item.organizer}`);
+    return parts.filter(Boolean).map(escapeHtml).join(" &bull; ");
+  }
+
+  function renderStaffList() {
+    const box = $("staffAchievementList");
+    if (!box) return;
+    if (!staffRecords.length) {
+      box.innerHTML = '<div class="complaint-empty">Belum ada pencapaian yang Anda kirim.</div>';
+      return;
+    }
+    box.innerHTML = staffRecords.map(item => `
+      <article class="complaint-ticket">
+        <div class="complaint-ticket-head">
+          <div>
+            <h4>${escapeHtml(item.title)}</h4>
+            <p class="complaint-meta">${metaLine(item)}</p>
+          </div>
+          ${statusBadge(item.status)}
+        </div>
+        <p class="complaint-body">${escapeHtml(item.description)}</p>
+        ${renderAttachmentsHtml(item)}
+        ${item.response ? `<div class="complaint-response"><strong>Catatan HRD${item.reviewedByName ? ` (${escapeHtml(item.reviewedByName)})` : ""}:</strong><p>${escapeHtml(item.response)}</p></div>` : ""}
+      </article>`).join("");
+    bindInteractive(box);
+  }
+
+  async function loadStaffAchievements() {
+    const box = $("staffAchievementList");
+    if (box) box.innerHTML = '<div class="complaint-empty">Memuat pencapaian…</div>';
+    try {
+      const result = await window.cloudPost("getAchievements", {}, 1);
+      staffRecords = Array.isArray(result.records) ? result.records : [];
+      staffRecords.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+      renderStaffList();
+    } catch (error) {
+      if (box) box.innerHTML = `<div class="complaint-empty error">${escapeHtml(error.message || "Gagal memuat pencapaian.")}</div>`;
+    }
+  }
+
+  async function submitStaffAchievement(event) {
+    if (event) event.preventDefault();
+    const category = $("staffAchievementCategory")?.value?.trim();
+    const level = $("staffAchievementLevel")?.value?.trim();
+    const title = $("staffAchievementTitle")?.value?.trim();
+    const achievementDate = $("staffAchievementDate")?.value?.trim();
+    const role = $("staffAchievementRole")?.value?.trim() || "";
+    const organizer = $("staffAchievementOrganizer")?.value?.trim() || "";
+    const evidenceUrl = $("staffAchievementEvidenceUrl")?.value?.trim() || "";
+    const description = $("staffAchievementDescription")?.value?.trim();
+    const btn = $("staffAchievementSubmit");
+    if (!category || !level || !title || !achievementDate || !description || description.length < 10) {
+      notify("Lengkapi kategori, tingkat, judul, tanggal, dan deskripsi (minimal 10 karakter).", "error");
+      return;
+    }
+    if (evidenceUrl && !/^https:\/\//i.test(evidenceUrl)) {
+      notify("Tautan bukti harus diawali https://", "error");
+      return;
+    }
+    activeDraftRequestId ||= makeRequestId();
+    if (btn) btn.disabled = true;
+    try {
+      const payload = {
+        requestId: activeDraftRequestId, category, level, title, achievementDate,
+        role, organizer, evidenceUrl, description, photos: selectedPhotos
+      };
+      if (selectedDocument?.base64) {
+        payload.documentBase64 = selectedDocument.base64;
+        payload.documentFileName = selectedDocument.fileName;
+        payload.documentMimeType = selectedDocument.mimeType;
+      }
+      const result = await window.cloudPost("submitAchievement", payload, 1);
+      activeDraftRequestId = null;
+      selectedPhotos = [];
+      selectedDocument = null;
+      renderPhotoPreview();
+      renderDocumentPreview();
+      $("staffAchievementForm")?.reset();
+      notify(result.duplicate ? "Pencapaian sudah tercatat." : "Pencapaian dikirim untuk verifikasi HRD.", "success");
+      await loadStaffAchievements();
+    } catch (error) {
+      notify(`Gagal mengirim pencapaian: ${error.message || error}`, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function saveReview(achievementId, status, response, button, modalEl) {
+    if (button) button.disabled = true;
+    try {
+      await window.cloudPost("reviewAchievement", { achievementId, status, response }, 1);
+      notify("Verifikasi pencapaian disimpan.", "success");
+      if (modalEl) modalEl.classList.remove("show");
+      await loadHrdAchievements();
+    } catch (error) {
+      notify(`Gagal menyimpan verifikasi: ${error.message || error}`, "error");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function deleteAchievement(achievementId) {
+    if (!confirm("Hapus pencapaian ini dan media yang tidak lagi digunakan?")) return;
+    try {
+      await window.cloudPost("deleteAchievement", { achievementId }, 1);
+      notify("Pencapaian dihapus.", "success");
+      await loadHrdAchievements();
+    } catch (error) {
+      notify(`Gagal menghapus pencapaian: ${error.message || error}`, "error");
+    }
+  }
+
+  function getHrdRowLimit(total) {
+    const sel = $("hrdAchievementLimit")?.value || "10";
+    if (sel === "all") return Math.max(1, total);
+    if (sel === "custom") {
+      const n = parseInt($("hrdAchievementCustomLimit")?.value || "10", 10);
+      return Number.isFinite(n) && n > 0 ? Math.min(500, n) : 10;
+    }
+    const n = parseInt(sel, 10);
+    return Number.isFinite(n) && n > 0 ? n : 10;
+  }
+
+  function onHrdAchievementLimitChange() {
+    const sel = $("hrdAchievementLimit")?.value || "10";
+    const custom = $("hrdAchievementCustomLimit");
+    if (custom) {
+      custom.classList.toggle("hidden", sel !== "custom");
+      if (sel === "custom" && !custom.value) custom.value = "15";
+    }
+    renderHrdAchievements(1);
+  }
+
+  async function loadHrdAchievements() {
+    const box = $("hrdAchievementList");
+    if (box) box.innerHTML = '<div class="complaint-empty">Memuat pengajuan pencapaian…</div>';
+    try {
+      const result = await window.cloudPost("getAchievements", {}, 1);
+      hrdRecords = Array.isArray(result.records) ? result.records : [];
+      hrdRecords.sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+      renderHrdAchievements(1);
+    } catch (error) {
+      if (box) box.innerHTML = `<div class="complaint-empty error">${escapeHtml(error.message || "Gagal memuat pencapaian.")}</div>`;
+    }
+  }
+
+  function openHrdAchievementModal(item) {
+    let modal = $("hrdAchievementReviewModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "hrdAchievementReviewModal";
+      modal.className = "modal-backdrop";
+      modal.innerHTML = '<div class="modal-box" style="max-width:640px;"><div class="modal-header"><h3>Verifikasi NEV Achievements</h3><button type="button" class="modal-close" id="hrdAchModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdAchModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdAchModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdAchModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan verifikasi</button></div></div>';
+      document.body.appendChild(modal);
+      const close = () => modal.classList.remove("show");
+      $("hrdAchModalClose").addEventListener("click", close);
+      $("hrdAchModalCancel").addEventListener("click", close);
+      modal.addEventListener("click", e => { if (e.target === modal) close(); });
+    }
+    const options = ["Menunggu", "Disetujui", "Perlu Perbaikan", "Ditolak"]
+      .map(opt => `<option value="${opt}"${item.status === opt ? " selected" : ""}>${opt}</option>`).join("");
+    const bodyEl = $("hrdAchModalBody");
+    bodyEl.innerHTML =
+      `<div class="complaint-detail-box">` +
+        `<div class="complaint-meta">${escapeHtml(item.staffName)} (${escapeHtml(item.staffUsername)}) &bull; ${escapeHtml(item.division || "-")}</div>` +
+        `<h4 style="margin:6px 0 4px;">${escapeHtml(item.title)}</h4>` +
+        `<div class="complaint-meta" style="margin-bottom:8px;">${metaLine(item)}</div>` +
+        `<div style="margin-bottom:8px;">${statusBadge(item.status)}</div>` +
+        `<p class="complaint-body">${escapeHtml(item.description)}</p>` +
+        renderAttachmentsHtml(item) +
+      `</div>` +
+      `<div class="complaint-review">` +
+        `<label>Status verifikasi<select id="hrdAchModalStatus" class="form-control">${options}</select></label>` +
+        `<label>Catatan HRD<textarea id="hrdAchModalResponse" class="form-control" maxlength="2000" rows="4" placeholder="Tulis catatan verifikasi untuk staf…">${escapeHtml(item.response || "")}</textarea></label>` +
+      `</div>`;
+    bindInteractive(bodyEl);
+    const saveBtn = $("hrdAchModalSave");
+    saveBtn.onclick = () => saveReview(item.id, $("hrdAchModalStatus").value, $("hrdAchModalResponse").value.trim(), saveBtn, modal);
+    modal.classList.add("show");
+  }
+
+  function renderHrdAchievements(pageArg) {
+    const box = $("hrdAchievementList");
+    if (!box) return;
+    const filter = $("hrdAchievementFilter")?.value || "Semua";
+    const items = filter === "Semua" ? hrdRecords : hrdRecords.filter(item => item.status === filter);
+    if (!items.length) {
+      box.innerHTML = '<div class="complaint-empty">Tidak ada pencapaian pada filter ini.</div>';
+      return;
+    }
+    const perPage = getHrdRowLimit(items.length);
+    const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+    hrdPage = Math.min(Math.max(1, pageArg || hrdPage || 1), totalPages);
+    const startIdx = (hrdPage - 1) * perPage;
+    const slice = items.slice(startIdx, startIdx + perPage);
+    const endIdx = startIdx + slice.length;
+
+    box.innerHTML =
+      `<div class="complaint-table-meta"><span>Menampilkan <strong>${startIdx + 1}–${endIdx}</strong> dari <strong>${items.length}</strong> pencapaian</span><span>Halaman ${hrdPage} / ${totalPages}</span></div>` +
+      `<div class="table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Staf</th><th>Kategori &amp; Tingkat</th><th>Judul Pencapaian</th><th>Lampiran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>` +
+      slice.map(item => {
+        const photos = Array.isArray(item.photos) ? item.photos.length : 0;
+        const badges = [];
+        if (photos) badges.push(`<span class="badge"><i class="fa-regular fa-image"></i> ${photos} foto</span>`);
+        if (item.attachment?.mediaUrl) badges.push(`<span class="badge"><i class="fa-solid fa-file-pdf"></i> PDF</span>`);
+        if (item.evidenceUrl) badges.push(`<span class="badge"><i class="fa-solid fa-link"></i> Tautan</span>`);
+        return `
+        <tr>
+          <td style="white-space:nowrap;">${escapeHtml(formatDate(item.achievementDate || item.submittedAt))}</td>
+          <td><strong>${escapeHtml(item.staffName)}</strong><div style="font-size:12px;color:#666;">${escapeHtml(item.staffUsername)} &bull; ${escapeHtml(item.division || "-")}</div></td>
+          <td><div style="font-weight:700;">${escapeHtml(item.category || "-")}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.level || "-")}</div></td>
+          <td><div style="font-weight:700;">${escapeHtml(item.title)}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.organizer || item.role || (item.response ? "Sudah ditinjau" : "-"))}</div></td>
+          <td>${badges.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;">${badges.join("")}</div>` : '<span style="color:#999;">-</span>'}</td>
+          <td>${statusBadge(item.status)}</td>
+          <td><div class="row-actions"><button type="button" class="btn btn-outline btn-review-ach" data-id="${escapeHtml(item.id)}"><i class="fa-solid fa-eye"></i> Tinjau</button><button type="button" class="btn btn-danger btn-delete-ach" data-id="${escapeHtml(item.id)}" aria-label="Hapus pencapaian"><i class="fa-solid fa-trash"></i></button></div></td>
+        </tr>`;
+      }).join("") +
+      `</tbody></table></div>` +
+      (totalPages > 1 ? `<div class="complaint-pagination"><button type="button" class="btn btn-outline" id="hrdAchPrev" ${hrdPage <= 1 ? "disabled" : ""}>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline" id="hrdAchNext" ${hrdPage >= totalPages ? "disabled" : ""}>Berikutnya &raquo;</button></div>` : "");
+
+    box.querySelectorAll(".btn-review-ach").forEach(btn => btn.addEventListener("click", () => {
+      const found = hrdRecords.find(x => x.id === btn.dataset.id);
+      if (found) openHrdAchievementModal(found);
+    }));
+    box.querySelectorAll(".btn-delete-ach").forEach(btn => btn.addEventListener("click", () => deleteAchievement(btn.dataset.id)));
+    $("hrdAchPrev")?.addEventListener("click", () => renderHrdAchievements(hrdPage - 1));
+    $("hrdAchNext")?.addEventListener("click", () => renderHrdAchievements(hrdPage + 1));
+  }
+
+  window.previewAchievementPhotos = previewAchievementPhotos;
+  window.previewAchievementDocument = previewAchievementDocument;
+  window.downloadAchievementDocument = downloadAchievementDocument;
+  window.loadStaffAchievements = loadStaffAchievements;
+  window.loadHrdAchievements = loadHrdAchievements;
+  window.renderHrdAchievements = renderHrdAchievements;
+  window.onHrdAchievementLimitChange = onHrdAchievementLimitChange;
+  window.submitStaffAchievement = submitStaffAchievement;
 })();
