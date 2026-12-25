@@ -2192,6 +2192,7 @@ APP
                                 <select
                                     id="permitSession"
                                     class="form-control"
+                                    onchange="onPermitSessionChange()"
                                     required>
 
                                     <option value="">
@@ -2204,8 +2205,9 @@ APP
                                     id="permitNoSessionHint"
                                     class="hidden"
                                     style="font-size:11px;color:#b80710;margin-top:6px;">
-                                    Tidak ada kegiatan hari ini yang dapat diajukan izin/sakit.
+                                    Tidak ada kegiatan yang tersedia untuk pengajuan izin/sakit/dispen.
                                 </p>
+                                <div id="permitSessionRuleInfo" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;font-size:12px;"></div>
 
                             </div>
 
@@ -2217,6 +2219,7 @@ APP
                                 <select
                                     id="permitType"
                                     class="form-control"
+                                    onchange="onPermitTypeChange()"
                                     required>
 
                                     <option value="Izin">Izin</option>
@@ -2225,6 +2228,27 @@ APP
                                 <option value="Dispen">Dispen (Dispensasi)</option>
 
                                 </select>
+
+                            </div>
+
+                            <div id="permitTimeRangeWrap" class="form-group">
+
+                                <label id="permitTimeRangeLabel">Rentang Waktu (opsional)</label>
+
+                                <div class="grid-2">
+                                    <div>
+                                        <label for="permitStartTime" style="font-size:11px;color:#64748b;">Jam Mulai</label>
+                                        <input id="permitStartTime" class="form-control" type="time">
+                                    </div>
+                                    <div>
+                                        <label for="permitEndTime" style="font-size:11px;color:#64748b;">Jam Selesai</label>
+                                        <input id="permitEndTime" class="form-control" type="time">
+                                    </div>
+                                </div>
+
+                                <p id="permitTimeRangeHint" style="font-size:11px;color:#777;margin-top:4px;">
+                                    Opsional untuk Izin/Sakit (jika dikosongkan mengikuti jam kegiatan). Wajib diisi saat memilih Dispen.
+                                </p>
 
                             </div>
 
@@ -2279,6 +2303,7 @@ APP
 
 
                             <button
+                                id="permitSubmitBtn"
                                 class="btn btn-primary btn-block">
 
                                 <i class="fa-solid fa-paper-plane"></i>
@@ -2637,6 +2662,39 @@ APP
                                 <p style="font-size:11px;color:#777;margin-top:4px;">
                                     Dihitung dari jam mulai. Setelah batas ini lewat, QR tidak bisa
                                     dipakai absen walau kegiatan belum selesai.
+                                </p>
+
+                            </div>
+
+                            <div class="form-group">
+
+                                <label for="hrdPermitCutoff">Batas Waktu Perizinan (Izin / Sakit / Dispen)</label>
+
+                                <select
+                                    id="hrdPermitCutoff"
+                                    class="form-control"
+                                    onchange="togglePermitCutoffCustom('hrd')">
+                                    <option value="">Bebas (kapan saja sebelum kegiatan selesai)</option>
+                                    <option value="1">H-1 jam sebelum kegiatan mulai</option>
+                                    <option value="2">H-2 jam sebelum kegiatan mulai</option>
+                                    <option value="3">H-3 jam sebelum kegiatan mulai</option>
+                                    <option value="6">H-6 jam sebelum kegiatan mulai</option>
+                                    <option value="12">H-12 jam sebelum kegiatan mulai</option>
+                                    <option value="24">H-24 jam (1 hari) sebelum kegiatan mulai</option>
+                                    <option value="custom">Atur sendiri (jam)...</option>
+                                </select>
+
+                                <input
+                                    id="hrdPermitCutoffCustom"
+                                    type="number"
+                                    min="1"
+                                    max="168"
+                                    class="form-control hidden"
+                                    style="margin-top:8px;"
+                                    placeholder="Jumlah jam sebelum kegiatan mulai (1–168)">
+
+                                <p style="font-size:11px;color:#777;margin-top:4px;">
+                                    Jika melewati batas jam ini sebelum kegiatan dimulai, STAF tidak dapat mengajukan izin/sakit/dispen (tetap bisa scan QR Hadir jika datang).
                                 </p>
 
                             </div>
@@ -3142,6 +3200,39 @@ APP
                                 <p style="font-size:11px;color:#777;margin-top:4px;">
                                     Dihitung dari jam mulai. Setelah batas ini lewat, QR tidak bisa
                                     dipakai absen walau kegiatan belum selesai.
+                                </p>
+
+                            </div>
+
+                            <div class="form-group">
+
+                                <label for="koorPermitCutoff">Batas Waktu Perizinan (Izin / Sakit / Dispen)</label>
+
+                                <select
+                                    id="koorPermitCutoff"
+                                    class="form-control"
+                                    onchange="togglePermitCutoffCustom('koor')">
+                                    <option value="">Bebas (kapan saja sebelum kegiatan selesai)</option>
+                                    <option value="1">H-1 jam sebelum kegiatan mulai</option>
+                                    <option value="2">H-2 jam sebelum kegiatan mulai</option>
+                                    <option value="3">H-3 jam sebelum kegiatan mulai</option>
+                                    <option value="6">H-6 jam sebelum kegiatan mulai</option>
+                                    <option value="12">H-12 jam sebelum kegiatan mulai</option>
+                                    <option value="24">H-24 jam (1 hari) sebelum kegiatan mulai</option>
+                                    <option value="custom">Atur sendiri (jam)...</option>
+                                </select>
+
+                                <input
+                                    id="koorPermitCutoffCustom"
+                                    type="number"
+                                    min="1"
+                                    max="168"
+                                    class="form-control hidden"
+                                    style="margin-top:8px;"
+                                    placeholder="Jumlah jam sebelum kegiatan mulai (1–168)">
+
+                                <p style="font-size:11px;color:#777;margin-top:4px;">
+                                    Jika melewati batas jam ini sebelum kegiatan dimulai, STAF tidak dapat mengajukan izin/sakit/dispen (tetap bisa scan QR Hadir jika datang).
                                 </p>
 
                             </div>
@@ -5402,6 +5493,34 @@ function toggleExpireCustom(prefix){
     if(!custom) input.value = "";
 }
 
+function togglePermitCutoffCustom(prefix){
+    const sel = document.getElementById(`${prefix}PermitCutoff`);
+    const input = document.getElementById(`${prefix}PermitCutoffCustom`);
+    if(!sel || !input) return;
+    const custom = sel.value === "custom";
+    input.classList.toggle("hidden", !custom);
+    if(!custom) input.value = "";
+}
+
+function readPermitCutoffHours(prefix){
+    const sel = document.getElementById(`${prefix}PermitCutoff`);
+    if(!sel || !sel.value) return { ok:true, value:null };
+    const raw = sel.value === "custom"
+        ? document.getElementById(`${prefix}PermitCutoffCustom`)?.value
+        : sel.value;
+    const h = parseInt(raw, 10);
+    if(!Number.isInteger(h) || h < 1 || h > 168){
+        toast("Isi batas waktu perizinan dengan angka jam antara 1 sampai 168 jam.", "error");
+        return { ok:false };
+    }
+    return { ok:true, value:h };
+}
+
+function permitCutoffLabel(session){
+    const h = Number(session?.permitCutoffHours);
+    return Number.isFinite(h) && h > 0 ? `Maks. H-${h} jam sebelum mulai` : "Bebas";
+}
+
 function readExpireMinutes(prefix, start, end){
     const sel = document.getElementById(`${prefix}Expire`);
     if(!sel || !sel.value) return { ok:true, value:null };
@@ -5486,6 +5605,10 @@ function generateQR(event,creatorRole){
     if(!expireRes.ok) return;
     const expireMinutes = expireRes.value;
 
+    const cutoffRes = readPermitCutoffHours(geoRole);
+    if(!cutoffRes.ok) return;
+    const permitCutoffHours = cutoffRes.value;
+
     // Lokasi & radius khusus kegiatan ini (opsional, hanya untuk On Site).
     let geoEnabled=false, geoLat=null, geoLng=null, geoRadius=null;
     const geoCheckbox=document.getElementById(`${geoRole}GeoEnabled`);
@@ -5510,7 +5633,7 @@ function generateQR(event,creatorRole){
         creatorId: currentUser.id, creatorName: currentUser.name, creatorRole,
         active:true, createdAt: new Date().toISOString(),
         meetingMode,
-        geoEnabled, geoLat, geoLng, geoRadius, expireMinutes
+        geoEnabled, geoLat, geoLng, geoRadius, expireMinutes, permitCutoffHours
     };
     session.token = createShortToken();
 
@@ -5525,6 +5648,8 @@ function generateQR(event,creatorRole){
     if(modeSel){ modeSel.value = "On Site"; toggleMeetingMode(geoRole); }
     const expSel = document.getElementById(`${geoRole}Expire`);
     if(expSel){ expSel.value = ""; toggleExpireCustom(geoRole); }
+    const cutSel = document.getElementById(`${geoRole}PermitCutoff`);
+    if(cutSel){ cutSel.value = ""; togglePermitCutoffCustom(geoRole); }
     renderAll();
     toast("QR berhasil dibuat otomatis.", "success");
 }
@@ -5623,6 +5748,7 @@ function renderGeneratedQR(type,session){
             <div class="qr-info-row"><span>Waktu</span><span>${escapeHTML(session.start)} - ${escapeHTML(session.end)}</span></div>
             <div class="qr-info-row"><span>Scan dibuka</span><span>${escapeHTML(minutesToTime(Math.max(0,timeToMinutes(session.start)-EARLY_OPEN_MIN)))}</span></div>
             <div class="qr-info-row"><span>QR berlaku s/d</span><span>${escapeHTML(getSessionDeadline(session))}</span></div>
+            <div class="qr-info-row"><span>Batas Perizinan</span><span>${escapeHTML(permitCutoffLabel(session))}</span></div>
             <div class="qr-info-row"><span>Status</span><span>${session.active ? "Aktif" : "Nonaktif"}</span></div>
             ${session.attendanceSubmitted ? `<div class="qr-info-row"><span>Absensi</span><span>Sudah disubmit ke HRD</span></div>` : ""}
         </div>
@@ -6408,7 +6534,7 @@ function renderQRSessionList(type){
                             <td><strong>${escapeHTML(s.activity)}</strong></td>
                             <td>${escapeHTML(s.division)}</td>
                             <td>${escapeHTML(s.date)}</td>
-                            <td>${escapeHTML(s.start)} - ${escapeHTML(s.end)}${Number(s.expireMinutes)>0 ? `<br><span style="font-size:11px;color:#b45309;">QR s/d ${escapeHTML(getSessionDeadline(s))}</span>` : ""}</td>
+                            <td>${escapeHTML(s.start)} - ${escapeHTML(s.end)}${Number(s.expireMinutes)>0 ? `<br><span style="font-size:11px;color:#b45309;">QR s/d ${escapeHTML(getSessionDeadline(s))}</span>` : ""}${Number(s.permitCutoffHours)>0 ? `<br><span style="font-size:11px;color:#0369a1;">Izin maks. H-${Number(s.permitCutoffHours)}j</span>` : ""}</td>
                             <td>${escapeHTML(s.creatorName)}</td>
                             <td class="qr-location-cell"><div class="qr-location-name">${escapeHTML(s.location && s.location!=="-" ? s.location : (s.meetingMode==="Online" ? "Online" : "Lokasi belum diisi"))}</div>${s.meetingMode==="Online" ? `<span class="badge badge-hadir qr-radius-badge"><i class="fa-solid fa-video"></i> Online · Tanpa Maps</span>` : (s.geoEnabled ? `<span class="badge badge-active qr-radius-badge"><i class="fa-solid fa-location-dot"></i> Radius ${Number(s.geoRadius)||0} m</span>` : `<span class="qr-no-radius">On Site · Tanpa batas lokasi khusus</span>`)}</td>
                             <td class="qr-status-cell"><span class="badge ${s.active ? "badge-active" : "badge-inactive"}">${s.active ? "Aktif" : "Nonaktif"}</span>${s.attendanceSubmitted ? `<span class="qr-submitted"><i class="fa-solid fa-paper-plane"></i> Disubmit</span>` : (s.creatorRole==="KOOR KP" ? `<span class="qr-draft"><i class="fa-regular fa-file-lines"></i> Draft Koor</span>` : "")}</td>
@@ -6514,12 +6640,13 @@ function openEditQRSession(id,type){
  '<div class="form-group"><label>Lokasi Kegiatan</label><input id="editQRLocation" class="form-control" maxlength="120" placeholder="Contoh: Ruang NEV"></div>' +
  '<div class="form-group"><label>Tanggal</label><input id="editQRDate" type="date" class="form-control" required></div>' +
  '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;"><div class="form-group"><label>Jam Mulai</label><input id="editQRStart" type="time" class="form-control" required></div><div class="form-group"><label>Jam Selesai</label><input id="editQREnd" type="time" class="form-control" required></div></div>' +
+ '<div class="form-group"><label>Batas Waktu Perizinan (jam sebelum mulai, kosong = Bebas)</label><input id="editQRPermitCutoff" type="number" min="1" max="168" class="form-control" placeholder="Contoh: 3 (untuk H-3 jam), kosongkan jika Bebas"></div>' +
  '<div class="form-group"><label>Catatan</label><textarea id="editQRNotes" class="form-control" rows="3" maxlength="1000"></textarea></div>' +
  '<p style="font-size:12px;color:#64748b;">Token QR tidak berubah. Perubahan tanggal/jam dapat memengaruhi masa pemindaian QR.</p>' +
  '<div style="display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" onclick="closeEditQRSession()">Batal</button><button id="editQRSaveButton" type="submit" class="btn btn-primary">Simpan Perubahan</button></div></form></section>';
  document.body.appendChild(modal);
  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value||"";};
- set("editQRActivity",session.activity);set("editQRMeetingMode",session.meetingMode==="Online"?"Online":"On Site");set("editQRDivision",session.division);set("editQRLocation",session.location==="-"?"":session.location);set("editQRDate",session.date);set("editQRStart",session.start);set("editQREnd",session.end);set("editQRNotes",session.notes==="-"?"":session.notes);
+ set("editQRActivity",session.activity);set("editQRMeetingMode",session.meetingMode==="Online"?"Online":"On Site");set("editQRDivision",session.division);set("editQRLocation",session.location==="-"?"":session.location);set("editQRDate",session.date);set("editQRStart",session.start);set("editQREnd",session.end);set("editQRPermitCutoff",Number(session.permitCutoffHours)>0?String(session.permitCutoffHours):"");set("editQRNotes",session.notes==="-"?"":session.notes);
  if(session.creatorRole==="KOOR KP")document.getElementById("editQRDivision").readOnly=true;
  modal.addEventListener("click",e=>{if(e.target===modal)closeEditQRSession();});
  document.getElementById("editQRSessionForm").addEventListener("submit",e=>saveEditedQRSession(e,id,type));
@@ -6532,10 +6659,13 @@ async function saveEditedQRSession(event,id,type){
  if(currentUser.role==="KOOR KP"&&(old.creatorId!==currentUser.id||old.attendanceSubmitted===true)){toast("Sesi sudah dikunci atau bukan milik Anda.","error");return;}
  const value=id=>document.getElementById(id).value.trim();
  const activity=value("editQRActivity"),meetingMode=value("editQRMeetingMode")==="Online"?"Online":"On Site",division=value("editQRDivision")||"-",location=value("editQRLocation")||(meetingMode==="Online"?"Online":"-"),date=value("editQRDate"),start=value("editQRStart"),end=value("editQREnd"),notes=value("editQRNotes")||"-";
+ const rawCutoff=value("editQRPermitCutoff");
+ const permitCutoffHours=rawCutoff===""?null:parseInt(rawCutoff,10);
+ if(rawCutoff!==""&&(!Number.isInteger(permitCutoffHours)||permitCutoffHours<1||permitCutoffHours>168)){toast("Batas waktu perizinan harus antara 1 sampai 168 jam atau kosong (Bebas).","error");return;}
  if(!activity||!date||!start||!end||start>=end){toast("Periksa kegiatan, tanggal, dan jam. Jam selesai harus setelah jam mulai.","error");return;}
  if(old.creatorRole==="KOOR KP"&&(activity!=="Ngoprek"||division!==currentUser.division)){toast("Koor KP hanya dapat mengedit QR Ngoprek pada divisinya sendiri.","error");return;}
  if(Number(old.expireMinutes)>timeToMinutes(end)-timeToMinutes(start)){toast("Masa berlaku QR melebihi durasi baru. Sesuaikan masa berlaku melalui pembuatan QR baru.","error");return;}
- const updated={...old,activity,meetingMode,division,location,date,start,end,notes,updatedAt:new Date().toISOString()};
+ const updated={...old,activity,meetingMode,division,location,date,start,end,permitCutoffHours,notes,updatedAt:new Date().toISOString()};
  if(meetingMode==="Online"){updated.geoEnabled=false;updated.geoLat=null;updated.geoLng=null;updated.geoRadius=null;}
  sessions[index]=updated;
  button.disabled=true;button.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
@@ -7294,6 +7424,7 @@ function renderKoorAttendanceQrPreview(session){
             <div class="qr-info-row"><span>Divisi</span><span>${escapeHTML(session.division)}</span></div>
             <div class="qr-info-row"><span>Tanggal</span><span>${escapeHTML(session.date)}</span></div>
             <div class="qr-info-row"><span>Waktu</span><span>${escapeHTML(session.start)} - ${escapeHTML(session.end)}</span></div>
+            <div class="qr-info-row"><span>Batas Perizinan</span><span>${escapeHTML(permitCutoffLabel(session))}</span></div>
             <div class="qr-info-row"><span>Lokasi</span><span>${escapeHTML(session.location && session.location!=="-" ? session.location : "Belum ditentukan")}</span></div>
             <div class="qr-info-row"><span>Status</span><span>${session.active ? "Aktif" : "Nonaktif"}</span></div>
             <div class="qr-info-row"><span>Pengiriman</span><span>${session.attendanceSubmitted ? "Sudah disubmit ke HRD" : "Draft Koor KP"}</span></div>
@@ -8212,31 +8343,99 @@ absensi berstatus Izin/Sakit lengkap dengan foto buktinya.
 
 let pendingPermitPhoto = null;
 
+function getPermitDeadlineMs(session){
+    const h = Number(session?.permitCutoffHours);
+    if(!Number.isFinite(h) || h <= 0 || !session?.date || !session?.start) return null;
+    const startMs = Date.parse(`${session.date}T${session.start}:00+07:00`);
+    if(!Number.isFinite(startMs)) return null;
+    return startMs - h * 3600 * 1000;
+}
+
+function isPastPermitCutoff(session){
+    const deadlineMs = getPermitDeadlineMs(session);
+    return deadlineMs !== null && Date.now() > deadlineMs;
+}
+
+function onPermitSessionChange(){
+    const select = document.getElementById("permitSession");
+    const infoEl = document.getElementById("permitSessionRuleInfo");
+    const submitBtn = document.getElementById("permitSubmitBtn");
+    if(!select || !infoEl) return;
+    const sess = load(DB.sessions).find(s=>s.id===select.value);
+    if(!sess){
+        infoEl.classList.add("hidden");
+        if(submitBtn) submitBtn.disabled = false;
+        return;
+    }
+    const deadlineMs = getPermitDeadlineMs(sess);
+    if(deadlineMs === null){
+        infoEl.classList.remove("hidden");
+        infoEl.style.cssText = "margin-top:8px;padding:10px 12px;border-radius:10px;font-size:12px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;";
+        infoEl.innerHTML = `<i class="fa-regular fa-clock"></i> Aturan perizinan: <strong>Bebas</strong> (kegiatan pukul ${escapeHTML(sess.start)} – ${escapeHTML(sess.end)} WIB).`;
+        if(submitBtn) submitBtn.disabled = false;
+        return;
+    }
+    const deadlineWib = new Intl.DateTimeFormat("id-ID", {
+        timeZone:"Asia/Jakarta", day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"
+    }).format(new Date(deadlineMs));
+    const expired = Date.now() > deadlineMs;
+    infoEl.classList.remove("hidden");
+    if(expired){
+        infoEl.style.cssText = "margin-top:8px;padding:10px 12px;border-radius:10px;font-size:12px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;";
+        infoEl.innerHTML = `<i class="fa-solid fa-ban"></i> Batas perizinan (<strong>H-${Number(sess.permitCutoffHours)} jam</strong>) sudah berakhir pada <strong>${escapeHTML(deadlineWib)} WIB</strong>. Pengajuan Izin/Sakit/Dispen ditolak, namun Anda tetap bisa scan QR Hadir jika datang.`;
+        if(submitBtn) submitBtn.disabled = true;
+    }else{
+        infoEl.style.cssText = "margin-top:8px;padding:10px 12px;border-radius:10px;font-size:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;";
+        infoEl.innerHTML = `<i class="fa-regular fa-clock"></i> Batas pengajuan perizinan: <strong>H-${Number(sess.permitCutoffHours)} jam</strong> (paling lambat <strong>${escapeHTML(deadlineWib)} WIB</strong>).`;
+        if(submitBtn) submitBtn.disabled = false;
+    }
+}
+
+function onPermitTypeChange(){
+    const type = document.getElementById("permitType")?.value || "Izin";
+    const label = document.getElementById("permitTimeRangeLabel");
+    const hint = document.getElementById("permitTimeRangeHint");
+    const startEl = document.getElementById("permitStartTime");
+    const endEl = document.getElementById("permitEndTime");
+    const isDispen = type === "Dispen";
+    if(label) label.textContent = isDispen ? "Rentang Waktu Dispen *" : "Rentang Waktu (opsional)";
+    if(hint) hint.textContent = isDispen
+        ? "Wajib diisi untuk Dispen (misal jam mulai sampai jam selesai dispensasi)."
+        : "Opsional untuk Izin/Sakit (jika dikosongkan mengikuti jam kegiatan).";
+    if(startEl) startEl.required = isDispen;
+    if(endEl) endEl.required = isDispen;
+}
+
 function populatePermitSessionOptions(){
     const select = document.getElementById("permitSession");
     if(!select) return;
 
     const today = getTodayWIB();
-    const sessions = load(DB.sessions).sort((a,b)=> b.date.localeCompare(a.date));
+    const sessions = load(DB.sessions).sort((a,b)=> String(a.date).localeCompare(String(b.date)));
     const attendance = load(DB.attendance);
     const permits = load(DB.permits);
 
-    // Hanya kegiatan HARI INI yang bisa diajukan izin/sakit (mempermudah staf,
-    // tidak perlu bingung memilih di antara kegiatan-kegiatan lama). Selain itu,
-    // sembunyikan kegiatan yang sudah punya catatan absensi (mis. sudah "Hadir")
-    // atau sudah punya pengajuan Izin/Sakit yang masih berjalan (bukan yang ditolak).
+    // Tampilkan kegiatan hari ini maupun mendatang yang sesuai divisi STAF (agar aturan H-N jam / H-24 jam bisa diajukan sebelumnya),
+    // selama belum punya catatan absensi, belum punya pengajuan aktif, dan sesi belum disubmit.
     const options = sessions.filter(s=>{
-        if(s.date !== today) return false;
+        if(s.date < today || s.attendanceSubmitted === true) return false;
+        if(s.division && s.division !== "-" && s.division !== currentUser.division) return false;
         const hasAttendance = attendance.some(a=> a.sessionId===s.id && a.userId===currentUser.id);
         const hasActivePermit = permits.some(p=> p.sessionId===s.id && p.userId===currentUser.id && p.status!=="Ditolak");
         return !hasAttendance && !hasActivePermit;
     });
 
     select.innerHTML = `<option value="">Pilih kegiatan</option>` +
-        options.map(s=> `<option value="${s.id}">${escapeHTML(s.activity)} • ${escapeHTML(s.division)} • ${escapeHTML(s.date)}</option>`).join("");
+        options.map(s=> {
+            const cutText = Number(s.permitCutoffHours) > 0 ? ` • Maks H-${Number(s.permitCutoffHours)}j` : "";
+            const closedText = isPastPermitCutoff(s) ? " [Ditutup]" : "";
+            return `<option value="${s.id}">${escapeHTML(s.activity)} • ${escapeHTML(s.division)} • ${escapeHTML(s.date)} (${escapeHTML(s.start)}-${escapeHTML(s.end)})${escapeHTML(cutText)}${escapeHTML(closedText)}</option>`;
+        }).join("");
 
     const hint = document.getElementById("permitNoSessionHint");
     if(hint) hint.classList.toggle("hidden", options.length>0);
+    onPermitSessionChange();
+    onPermitTypeChange();
 }
 
 /* Perkecil foto (sisi terpanjang maks. maxDim px, JPEG) sebelum diunggah.
@@ -8317,17 +8516,25 @@ function submitPermit(event){
 
     const sessionId = document.getElementById("permitSession").value;
     const type = document.getElementById("permitType").value;
+    const startTime = String(document.getElementById("permitStartTime")?.value || "").trim();
+    const endTime = String(document.getElementById("permitEndTime")?.value || "").trim();
     const reason = document.getElementById("permitReason").value.trim();
 
     if(!sessionId){ toast("Pilih kegiatan terlebih dahulu.", "error"); return; }
+    if(type==="Dispen" && (!startTime || !endTime)){ toast("Rentang waktu dispen (jam mulai dan jam selesai) wajib diisi.", "error"); return; }
+    if((startTime || endTime) && (!startTime || !endTime || startTime >= endTime)){ toast("Rentang waktu tidak valid. Jam selesai harus lebih besar dari jam mulai.", "error"); return; }
     if(!reason){ toast("Alasan wajib diisi.", "error"); return; }
     if(!pendingPermitPhoto){ toast("Lampirkan foto bukti terlebih dahulu.", "error"); return; }
 
     const sessions = load(DB.sessions);
     const session = sessions.find(s=>s.id===sessionId);
     if(!session){ toast("Kegiatan tidak ditemukan.", "error"); return; }
+    if(isPastPermitCutoff(session)){
+        toast(`Batas pengajuan perizinan (H-${session.permitCutoffHours} jam) sudah lewat. Anda tetap bisa scan QR Hadir bila datang.`, "error");
+        return;
+    }
 
-    const permit = buildPermitRecord(session, type, reason, pendingPermitPhoto);
+    const permit = buildPermitRecord(session, type, reason, pendingPermitPhoto, startTime, endTime);
     const permits = load(DB.permits);
     permits.push(permit);
     save(DB.permits, permits);
@@ -8337,11 +8544,14 @@ function submitPermit(event){
     toast(`Pengajuan ${type} berhasil dikirim, menunggu persetujuan.`, "success");
 }
 
-function buildPermitRecord(session, type, reason, photo){
+function buildPermitRecord(session, type, reason, photo, startTime, endTime){
     return {
         id: "PERMIT-"+Date.now(),
         sessionId: session.id, sessionActivity: session.activity, sessionDivision: session.division,
         sessionDate: session.date, sessionLocation: session.location,
+        sessionStart: session.start, sessionEnd: session.end,
+        permitStartTime: (startTime && endTime) ? startTime : null,
+        permitEndTime: (startTime && endTime) ? endTime : null,
         sessionCreatorId: session.creatorId, sessionCreatorRole: session.creatorRole,
         userId: currentUser.id, userName: currentUser.name, username: currentUser.username,
         type, reason, photo,
@@ -8349,6 +8559,21 @@ function buildPermitRecord(session, type, reason, photo){
         submittedAt: new Date().toISOString(),
         reviewedBy: null, reviewedByName: null, reviewedAt: null, reviewNote: null
     };
+}
+
+function permitTimeRangeLabel(p){
+    const sess = (load(DB.sessions) || []).find(s => s.id === p.sessionId);
+    const sessStart = p.sessionStart || sess?.start || "";
+    const sessEnd = p.sessionEnd || sess?.end || "";
+    if(p.permitStartTime && p.permitEndTime){
+        const badgeCls = p.type === "Dispen" ? "badge-warning" : "badge-izin";
+        return `<span class="badge ${badgeCls}">${escapeHTML(p.permitStartTime)} – ${escapeHTML(p.permitEndTime)} WIB</span>` +
+            (sessStart && sessEnd ? `<div style="font-size:11px;color:#64748b;margin-top:3px;">Kegiatan: ${escapeHTML(sessStart)} – ${escapeHTML(sessEnd)}</div>` : "");
+    }
+    if(sessStart && sessEnd){
+        return `<span style="font-size:12px;color:#475569;">Sesuai kegiatan<br>${escapeHTML(sessStart)} – ${escapeHTML(sessEnd)} WIB</span>`;
+    }
+    return `<span style="color:#999;">-</span>`;
 }
 
 function permitStatusBadge(status){
@@ -8378,7 +8603,7 @@ function renderPermitHistory(){
         <div class="table-wrapper">
             <table>
                 <thead>
-                    <tr><th>Kegiatan</th><th>Tanggal</th><th>Jenis</th><th>Alasan</th><th>Bukti</th><th>Status</th><th>Catatan Peninjau</th></tr>
+                    <tr><th>Kegiatan</th><th>Tanggal</th><th>Jenis</th><th>Rentang Waktu</th><th>Alasan</th><th>Bukti</th><th>Status</th><th>Catatan Peninjau</th></tr>
                 </thead>
                 <tbody>
                     ${permits.map(p=>`
@@ -8386,6 +8611,7 @@ function renderPermitHistory(){
                             <td><strong>${escapeHTML(p.sessionActivity)}</strong><br><span style="font-size:11px;color:#777;">${escapeHTML(p.sessionDivision)}</span></td>
                             <td>${escapeHTML(p.sessionDate)}</td>
                             <td>${escapeHTML(p.type)}</td>
+                            <td style="white-space:nowrap;">${permitTimeRangeLabel(p)}</td>
                             <td style="max-width:200px;white-space:normal;">${escapeHTML(p.reason)}</td>
                             <td>${permitProofCell(p)}</td>
                             <td>${permitStatusBadge(p.status)}</td>
@@ -8419,7 +8645,7 @@ function renderPermitApproval(role){
         <div class="table-wrapper">
             <table>
                 <thead>
-                    <tr><th>Nama</th><th>Kegiatan</th><th>Tanggal</th><th>Jenis</th><th>Alasan</th><th>Bukti</th><th>Status</th><th>Aksi</th></tr>
+                    <tr><th>Nama</th><th>Kegiatan</th><th>Tanggal</th><th>Jenis</th><th>Rentang Waktu</th><th>Alasan</th><th>Bukti</th><th>Status</th><th>Aksi</th></tr>
                 </thead>
                 <tbody>
                     ${permits.map(p=>`
@@ -8428,6 +8654,7 @@ function renderPermitApproval(role){
                             <td>${escapeHTML(p.sessionActivity)}<br><span style="font-size:11px;color:#777;">${escapeHTML(p.sessionDivision)}</span></td>
                             <td>${escapeHTML(p.sessionDate)}</td>
                             <td>${escapeHTML(p.type)}</td>
+                            <td style="white-space:nowrap;">${permitTimeRangeLabel(p)}</td>
                             <td style="max-width:200px;white-space:normal;">${escapeHTML(p.reason)}</td>
                             <td>${permitProofCell(p)}</td>
                             <td>${permitStatusBadge(p.status)}</td>
@@ -9117,7 +9344,7 @@ function consumePendingAttendance(){
 <script defer src="staff-evaluation.js?v=1"></script>
 
 <!-- File tambahan: sinkronisasi terpusat ke backend MariaDB -->
-<script defer src="cloud-sync.js?v=5"></script>
+<script defer src="cloud-sync.js?v=6"></script>
 
 <!-- File tambahan: Surat Peringatan (SP) dari HRD ke staf / Koor KP -->
 <script defer src="sp-warning.js?v=2"></script>

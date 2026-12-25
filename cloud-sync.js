@@ -1111,13 +1111,21 @@ async function submitPermit(event){
     event.preventDefault();
     const sessionId=document.getElementById("permitSession").value;
     const type=document.getElementById("permitType").value;
+    const startTime=String(document.getElementById("permitStartTime")?.value||"").trim();
+    const endTime=String(document.getElementById("permitEndTime")?.value||"").trim();
     const reason=document.getElementById("permitReason").value.trim();
     if(!sessionId){toast("Pilih kegiatan terlebih dahulu.","error");return;}
+    if(type==="Dispen"&&(!startTime||!endTime)){toast("Rentang waktu dispen (jam mulai dan jam selesai) wajib diisi.","error");return;}
+    if((startTime||endTime)&&(!startTime||!endTime||startTime>=endTime)){toast("Rentang waktu tidak valid. Jam selesai harus lebih besar dari jam mulai.","error");return;}
     if(!reason){toast("Alasan wajib diisi.","error");return;}
     if(!pendingPermitPhoto){toast("Lampirkan foto bukti terlebih dahulu.","error");return;}
     const sessions=load(DB.sessions); const session=sessions.find(s=>s.id===sessionId);
     if(!session){toast("Kegiatan tidak ditemukan.","error");return;}
-    const permit=buildPermitRecord(session,type,reason,pendingPermitPhoto);
+    if(typeof isPastPermitCutoff==="function"&&isPastPermitCutoff(session)){
+        toast(`Batas pengajuan perizinan (H-${session.permitCutoffHours} jam) sudah terlewati. Anda tetap bisa scan QR Hadir jika datang.`,"error");
+        return;
+    }
+    const permit=buildPermitRecord(session,type,reason,pendingPermitPhoto,startTime,endTime);
 
     if(!cloudSyncEnabled){
         const permits=load(DB.permits);permits.push(permit);_localSave(DB.permits,permits);

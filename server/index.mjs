@@ -741,12 +741,14 @@ function validateSession(raw, actor, old) {
   const geoLng = hasGeoLng ? Number(raw.geoLng) : null;
   const geoRadius = raw.geoRadius == null || raw.geoRadius === "" ? null : Number(raw.geoRadius);
   const expireMinutes = raw.expireMinutes == null || raw.expireMinutes === "" ? null : Number(raw.expireMinutes);
+  const permitCutoffHours = raw.permitCutoffHours == null || raw.permitCutoffHours === "" ? null : Number(raw.permitCutoffHours);
   if (geoEnabled &&
       (!hasGeoLat || !hasGeoLng ||
        !Number.isFinite(geoLat) || geoLat < -90 || geoLat > 90 ||
        !Number.isFinite(geoLng) || geoLng < -180 || geoLng > 180 ||
        !Number.isFinite(geoRadius) || geoRadius < 1 || geoRadius > 5000)) return null;
   if (expireMinutes !== null && (!Number.isFinite(expireMinutes) || expireMinutes < 1 || expireMinutes > 1440)) return null;
+  if (permitCutoffHours !== null && (!Number.isInteger(permitCutoffHours) || permitCutoffHours < 1 || permitCutoffHours > 168)) return null;
   if (actor.role === "KOOR KP") {
     if (old && (old.creatorId !== actor.id || old.activity !== "Ngoprek" || old.division !== actor.division)) {
       throw apiError("Koor KP hanya dapat menyimpan sesi Ngoprek miliknya.", 403);
@@ -789,7 +791,8 @@ function validateSession(raw, actor, old) {
     geoLat: geoEnabled ? geoLat : null,
     geoLng: geoEnabled ? geoLng : null,
     geoRadius: geoEnabled ? geoRadius : null,
-    expireMinutes
+    expireMinutes,
+    permitCutoffHours
   };
 }
 
@@ -1125,10 +1128,37 @@ async function addPermit(actor, data) {
       !["Izin", "Sakit", "Dispen"].includes(type) || !reason || !data.photo) {
     throw apiError("Data pengajuan tidak valid. Jenis, alasan, dan foto bukti wajib diisi.");
   }
+  const rawStartTime = String(data?.permitStartTime || "").trim();
+  const rawEndTime = String(data?.permitEndTime || "").trim();
+  const hasTimeRange = Boolean(rawStartTime || rawEndTime);
+  if (type === "Dispen" && (!rawStartTime || !rawEndTime)) {
+    throw apiError("Rentang waktu dispen (jam mulai dan jam selesai) wajib diisi.");
+  }
+  if (hasTimeRange && (!isValidTime(rawStartTime) || !isValidTime(rawEndTime) || minutes(rawStartTime) >= minutes(rawEndTime))) {
+    throw apiError("Rentang waktu tidak valid. Jam selesai harus lebih besar dari jam mulai.");
+  }
   const session = await getRecord("sessions", String(data.sessionId));
   if (!session) throw apiError("Kegiatan tidak ditemukan di server.");
   if (session.division && session.division !== "-" && session.division !== actor.division) {
     throw apiError(`Kegiatan ini untuk divisi ${session.division}.`);
+  }
+  if (session.attendanceSubmitted === true) {
+    throw apiError("Kegiatan ini sudah selesai/disubmit sehingga tidak dapat diajukan perizinan.");
+  }
+  const cutoffHours = Number(session.permitCutoffHours);
+  if (Number.isFinite(cutoffHours) && cutoffHours > 0) {
+    const startMs = Date.parse(`${session.date}T${session.start}:00+07:00`);
+    const deadlineMs = startMs - cutoffHours * 3600 * 1000;
+    if (Number.isFinite(deadlineMs) && Date.now() > deadlineMs) {
+      const deadlineWib = new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric",
+        hour: "2-digit", minute: "2-digit"
+      }).format(new Date(deadlineMs));
+      throw apiError(
+        `Batas waktu pengajuan perizinan (H-${cutoffHours} jam sebelum mulai) berakhir pada ${deadlineWib} WIB. Anda tetap dapat melakukan scan QR Hadir jika mengikuti kegiatan.`,
+        400
+      );
+    }
   }
   const permits = await getRows("permits");
   const duplicate = permits.find(item => item.sessionId === session.id && item.userId === actor.id && item.status !== "Ditolak");
@@ -1138,6 +1168,9 @@ async function addPermit(actor, data) {
     id: makeId("PERMIT"), sessionId: session.id,
     sessionActivity: session.activity, sessionDivision: session.division,
     sessionDate: session.date, sessionLocation: session.location,
+    sessionStart: session.start, sessionEnd: session.end,
+    permitStartTime: hasTimeRange ? rawStartTime : null,
+    permitEndTime: hasTimeRange ? rawEndTime : null,
     sessionCreatorId: session.creatorId, sessionCreatorRole: session.creatorRole,
     userId: actor.id, userName: actor.name, username: actor.username,
     type, reason: reason.slice(0, 1000), photo, status: "Menunggu",
