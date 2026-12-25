@@ -62,7 +62,14 @@ const TINY_PNG_DATA_URL =
   assert.equal(hrdMissingGeo.configurationMissing, true, "HRD without geofence must fail closed");
   assert.equal(hrdMissingGeo.ok, false, "HRD without geofence must not bypass location check");
 
-  console.log("PASS [Frontend geo-selfie.js]: KOOR KP & HRD geofencing rules aligned.");
+  const hrdOnline = await geoCtx.checkGeofence({
+    id: "S-HRD-ONLINE", creatorRole: "HRD", meetingMode: "Online", geoEnabled: false, geoLat: null, geoLng: null
+  });
+  assert.equal(hrdOnline.enforced, false, "Online meeting must not enforce Maps/geofence for HRD");
+  assert.equal(hrdOnline.ok, true, "Online meeting must allow attendance without geofence");
+  assert.equal(hrdOnline.source, "online");
+
+  console.log("PASS [Frontend geo-selfie.js]: KOOR KP, Online & HRD geofencing rules aligned.");
 }
 
 /* =========================================================
@@ -597,7 +604,37 @@ try {
     assert.equal(rIn.json.ok, true);
   }
 
-  console.log("PASS [A. Geofencing]: all 7 geofencing cases passed.");
+  // A8: HRD Online & KOOR KP Online meetingMode bypass Maps/geofence cleanly, and Online forces geoEnabled=false on save
+  {
+    const rSaveHrdOnline = await postApi("saveSessions", TOK.HRD, [{
+      id: "S-HRD-ONLINE-1", activity: "Rapat Rutin", division: "-",
+      date: today, start: "00:00", end: "23:59", location: "Zoom", notes: "-", active: true,
+      meetingMode: "Online", geoEnabled: true, geoLat: -6.2, geoLng: 106.8, geoRadius: 100,
+      token: "NEV-ABS-HRDONLINE"
+    }]);
+    assert.equal(rSaveHrdOnline.status, 200);
+    const savedOnline = await activeDb.getSessionById("S-HRD-ONLINE-1");
+    assert.equal(savedOnline.meetingMode, "Online");
+    assert.equal(savedOnline.geoEnabled, false, "Online session must disable geofence coordinates on save");
+
+    const rAttHrdOnline = await postApi("addAttendance", TOK.STAF_SYS1, {
+      sessionId: "S-HRD-ONLINE-1", token: "NEV-ABS-HRDONLINE", lat: null, lng: null, photo: TINY_PNG_DATA_URL
+    });
+    assert.equal(rAttHrdOnline.status, 200, "HRD Online session must succeed without GPS");
+
+    const rSaveKoorOnline = await postApi("saveSessions", TOK.KOOR_NET, [{
+      id: "S-KOOR-ONLINE-1", activity: "Ngoprek", division: "Networking",
+      date: today, start: "00:00", end: "23:59", location: "Google Meet", notes: "-", active: true,
+      meetingMode: "Online", token: "NEV-ABS-KOORONLINE"
+    }]);
+    assert.equal(rSaveKoorOnline.status, 200);
+    const rAttKoorOnline = await postApi("addAttendance", TOK.STAF_NET1, {
+      sessionId: "S-KOOR-ONLINE-1", token: "NEV-ABS-KOORONLINE", lat: null, lng: null, photo: TINY_PNG_DATA_URL
+    });
+    assert.equal(rAttKoorOnline.status, 200, "KOOR KP Online session must succeed without GPS");
+  }
+
+  console.log("PASS [A. Geofencing]: all 8 geofencing cases (incl. Online mode) passed.");
 
   /* ---------------------------------------------------------
      B. AUTHORIZATION TESTS

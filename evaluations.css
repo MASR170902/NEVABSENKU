@@ -1,4 +1,4 @@
-/* NEV Evaluations (HRD kuesioner builder + STAF kuesioner form) */
+/* NEV Evaluations (HRD kuesioner builder + STAF kuesioner form + Pie chart) */
 .evaluations-page{display:grid;gap:16px;max-width:1100px;margin:0 auto}
 .eval-q-form{display:grid;gap:14px}
 .eval-q-grid-2{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:12px}
@@ -6,11 +6,18 @@
 .eval-q-builder-head h4{margin:0;font-size:14px;color:#202532}
 .eval-q-builder-list{display:grid;gap:10px}
 .eval-q-builder-item{display:grid;gap:10px;padding:13px;border:1px solid #e4e8f0;border-radius:14px;background:#f9fafc}
-.eval-q-builder-row{display:grid;grid-template-columns:minmax(0,1fr) 170px auto;gap:10px;align-items:center}
+.eval-q-builder-row{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:10px;align-items:center}
 .eval-q-builder-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .eval-q-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:#eef2f7;color:#394150;font-size:11px;font-weight:750}
 .eval-q-required{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:#475569;cursor:pointer}
-.eval-q-options-wrap label{display:grid;gap:6px;font-size:12px;font-weight:650;color:#475569}
+.eval-q-options-wrap{display:grid;gap:8px;padding-top:6px;border-top:1px dashed #e2e7f0}
+.eval-q-options-wrap[hidden]{display:none}
+.eval-q-options-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:700;color:#475569}
+.eval-q-add-opt{min-height:32px;padding:4px 10px;font-size:12px}
+.eval-q-opt-list{display:grid;gap:7px}
+.eval-q-opt-row{display:flex;align-items:center;gap:8px}
+.eval-q-opt-letter{width:26px;flex:0 0 26px;font-weight:800;font-size:13px;color:#334155;text-align:center}
+.eval-q-opt-del{width:36px;height:36px;flex:0 0 36px;border-radius:9px;border:1px solid #f1c4c8;background:#fff0f0;color:#b4232d;cursor:pointer;display:grid;place-items:center}
 .eval-q-remove{min-height:36px;padding:6px 11px;border-radius:10px;border:1px solid #f1c4c8;background:#fff0f0;color:#b4232d;font-size:12px;font-weight:700;cursor:pointer}
 .eval-q-card{min-width:0;padding:16px;border:1px solid #e7ebf2;border-radius:16px;background:#fff;box-shadow:0 3px 12px rgba(20,28,44,.035);display:grid;gap:12px}
 .eval-q-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -24,10 +31,19 @@
 .eval-q-status.done{background:#eaf2ff;color:#245fc1}
 .eval-q-status.todo{background:#fff4df;color:#946200}
 .eval-q-actions{display:flex;flex-wrap:wrap;gap:8px}
-.eval-q-stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
-.eval-q-stat-box{padding:10px 12px;border-radius:12px;border:1px solid #edf0f4;background:#fafbfc}
-.eval-q-stat-box strong{display:block;font-size:16px;color:#1f2430}
-.eval-q-stat-box span{display:block;font-size:11px;color:#6e7787;margin-top:2px}
+.eval-q-charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.eval-q-chart-card{padding:14px;border:1px solid #e6eaf2;border-radius:14px;background:#fcfdff;display:grid;gap:8px}
+.eval-q-chart-card h5{margin:0;font-size:14px;color:#1f2532;line-height:1.4;overflow-wrap:anywhere}
+.eval-q-chart-count{font-size:12px;color:#687386}
+.eval-q-chart-body{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:4px}
+.eval-q-pie-wrap{flex:0 0 164px;display:flex;align-items:center;justify-content:center}
+.eval-q-pie-svg{width:164px;height:164px;display:block}
+.eval-q-pie-empty{padding:24px 12px;border-radius:12px;background:#f4f6fa;color:#788191;font-size:12px;text-align:center}
+.eval-q-legend{flex:1;min-width:160px;display:grid;gap:6px}
+.eval-q-legend-item{display:flex;align-items:center;gap:8px;font-size:12px;color:#262d3a}
+.eval-q-legend-dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px}
+.eval-q-legend-label{flex:1;min-width:0;overflow-wrap:anywhere}
+.eval-q-legend-val{flex:0 0 auto;font-weight:700;color:#475569;font-size:11.5px}
 .eval-q-responses{display:grid;gap:10px;padding-top:10px;border-top:1px solid #edf0f4}
 .eval-q-resp-card{padding:12px;border:1px solid #edf0f4;border-radius:13px;background:#fbfcfe;display:grid;gap:8px}
 .eval-q-resp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -43,14 +59,16 @@
 .eval-q-field-label em{color:#d11a2a;font-style:normal;margin-left:3px}
 .eval-q-scale-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .eval-q-scale-opt,.eval-q-choice-opt{position:relative;display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #dce2ec;border-radius:11px;background:#fff;cursor:pointer;font-size:13px;font-weight:650;color:#252a36}
+.eval-q-choice-letter{color:#e50914;min-width:18px}
 .eval-q-scale-opt{justify-content:center;flex-direction:column;gap:2px;text-align:center;min-height:54px}
 .eval-q-scale-opt input,.eval-q-choice-opt input{accent-color:#e50914;cursor:pointer}
 .eval-q-choice-list{display:grid;gap:7px}
 .eval-q-scale-opt:has(input:checked),.eval-q-choice-opt:has(input:checked){border-color:#e50914;background:#fff5f5;color:#b80710}
 @media(max-width:720px){
- .eval-q-grid-2,.eval-q-builder-row{grid-template-columns:minmax(0,1fr)}
+ .eval-q-grid-2,.eval-q-builder-row,.eval-q-charts-grid{grid-template-columns:minmax(0,1fr)}
  .eval-q-actions{flex-direction:column}
  .eval-q-actions .btn{width:100%}
  .eval-q-scale-row{gap:5px}
  .eval-q-scale-opt{padding:8px 4px;font-size:12px}
+ .eval-q-chart-body{justify-content:center}
 }

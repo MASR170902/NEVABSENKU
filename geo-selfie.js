@@ -346,6 +346,9 @@ function warmAttendanceLocation(){
 
 function getAttendanceGeofenceConfig(session){
     const settings=getSettings();
+    if(session && session.meetingMode==="Online"){
+        return {settings,target:null,source:"online"};
+    }
     // Lokasi kegiatan selalu diprioritaskan dari geofence kantor.
     const sessionGeo=(session && session.geoEnabled && session.geoLat!=null && session.geoLng!=null)
         ?{lat:session.geoLat,lng:session.geoLng,radius:session.geoRadius||100}
@@ -373,9 +376,15 @@ async function checkGeofence(session){
     });
     const location=position&&position.location||null;
 
-    // Untuk kegiatan QR Ngoprek milik KOOR KP tanpa lokasi khusus, presensi diperbolehkan
-    // tanpa validasi radius kantor. Untuk sesi HRD, geofence tetap wajib dikonfigurasi.
+    // Untuk pertemuan Online atau kegiatan QR Ngoprek milik KOOR KP tanpa lokasi khusus,
+    // presensi diperbolehkan tanpa validasi radius kantor. Untuk sesi HRD On Site, geofence tetap wajib dikonfigurasi.
     if(!target){
+        if(session && session.meetingMode==="Online"){
+            return {
+                enforced:false, ok:true, configurationMissing:false, location,
+                distance:null, radius:null, source:"online"
+            };
+        }
         if(session && session.creatorRole==="KOOR KP"){
             return {
                 enforced:false, ok:true, configurationMissing:false, location,
@@ -598,9 +607,13 @@ function beginAttendanceCapture(session,token){
             }
         }else{
             attempt.locationOk=true;
-            statusEl.textContent=result.location
-                ?"Lokasi tercatat (kegiatan Ngoprek tanpa geofence khusus)."
-                :"Lokasi tidak tersedia, namun kegiatan Ngoprek ini tidak mewajibkan geofence khusus.";
+            if(result.source==="online"){
+                statusEl.textContent="Pertemuan Online: validasi lokasi / Maps tidak diwajibkan.";
+            }else{
+                statusEl.textContent=result.location
+                    ?"Lokasi tercatat (kegiatan Ngoprek tanpa geofence khusus)."
+                    :"Lokasi tidak tersedia, namun kegiatan Ngoprek ini tidak mewajibkan geofence khusus.";
+            }
             statusEl.style.background="#f7f7f7";
             statusEl.style.color="#555";
         }

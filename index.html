@@ -156,14 +156,15 @@
 })();
 </script>
 
+<link rel="icon" type="image/png" href="nev-logo-transparent-v2.png?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" data-nev-async-css="1">
 
 <link rel="stylesheet"
 href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 integrity="sha384-PPIZEGYM1v8zp5Py7UjFb79S58UeqCL9pYVnVPURKEqvioPROaVAJKKLzvH2rDnI"
-crossorigin="anonymous">
+crossorigin="anonymous" media="print" data-nev-async-css="1">
 
 <!-- QR Generator -->
 <!-- QR Generator: defer agar tidak menghambat parsing HTML; tersedia sebelum interaksi halaman. -->
@@ -229,9 +230,9 @@ crossorigin="anonymous"></script>
 </script>
 
 <!-- File tambahan: lokasi (geofencing) & selfie -->
-<link rel="stylesheet" href="geo-selfie.css">
-<link rel="stylesheet" href="attendance-success.css?v=2">
-<link rel="stylesheet" href="sp-warning.css">
+<link rel="stylesheet" href="geo-selfie.css" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="attendance-success.css?v=2" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="sp-warning.css" media="print" data-nev-async-css="1">
 
 <style>
 :root{
@@ -1386,8 +1387,8 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 }
 </style>
 
-<link rel="stylesheet" href="notifications.css?v=2">
-<link rel="stylesheet" href="priority-suite.css?v=1">
+<link rel="stylesheet" href="notifications.css?v=2" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="priority-suite.css?v=1" media="print" data-nev-async-css="1">
 
 <style id="staff-month-calendar-styles">
 #staffCalendar .staff-cal-shell{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:20px}
@@ -1415,16 +1416,22 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 #staffCalendar .staff-cal-empty{padding:18px;border-radius:10px;background:#f9fafb;color:#6b7280;text-align:center}
 @media(max-width:640px){#staffCalendar .staff-cal-shell{padding:12px}#staffCalendar .staff-cal-grid{gap:4px}#staffCalendar .staff-cal-day{min-height:48px;padding:8px 2px;font-size:13px}#staffCalendar .staff-cal-weekday{font-size:11px}#staffCalendar .staff-cal-toolbar{gap:6px}#staffCalendar .staff-cal-toolbar h4{min-width:0;flex:1;font-size:15px}#staffCalendar .staff-cal-event{align-items:flex-start;flex-direction:column}}
 </style>
-  <link rel="stylesheet" href="desktop-layout.css?v=1">
-  <link rel="stylesheet" href="mobile-navigation.css?v=7">
-<link rel="stylesheet" href="prototype-ui.css?v=2">
-<link rel="stylesheet" href="admin-dashboard.css?v=1">
-<link rel="stylesheet" href="staff-mobile.css?v=13">
-<link rel="stylesheet" href="staff-evaluation.css?v=1">
-  <link rel="stylesheet" href="complaints.css?v=1">
-  <link rel="stylesheet" href="achievements.css?v=1">
-  <link rel="stylesheet" href="evaluations.css?v=1">
-  <link rel="stylesheet" href="documents.css?v=1">
+  <link rel="stylesheet" href="desktop-layout.css?v=1" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="mobile-navigation.css?v=7" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="prototype-ui.css?v=2" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="admin-dashboard.css?v=1" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="staff-mobile.css?v=13" media="print" data-nev-async-css="1">
+<link rel="stylesheet" href="staff-evaluation.css?v=1" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="complaints.css?v=2" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="achievements.css?v=1" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="evaluations.css?v=2" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="documents.css?v=1" media="print" data-nev-async-css="1">
+<script>
+document.querySelectorAll("link[data-nev-async-css]").forEach(function(link){
+    if(link.sheet){ link.media="all"; return; }
+    link.addEventListener("load",function(){ link.media="all"; },{once:true});
+});
+</script>
 <style id="nev-login-refresh">
 .nev-login-screen{min-height:100vh!important;min-height:100svh!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:34px 20px!important;overflow-x:hidden;background:radial-gradient(ellipse at 13% 22%,rgba(229,9,20,.25),transparent 38%),radial-gradient(ellipse at 88% 82%,rgba(120,12,38,.17),transparent 34%),linear-gradient(135deg,#151014 0%,#09090d 54%,#111116 100%)!important}
 .nev-login-layout{width:min(100%,510px);display:flex;flex-direction:column;align-items:center;gap:26px;margin:auto}
@@ -1617,7 +1624,7 @@ LOGIN
 <div id="loginScreen" class="login-screen nev-login-screen">
     <div class="nev-login-layout">
         <div class="login-brand nev-login-brand">
-            <img src="nev-logo-transparent-v2.png" alt="NEV Logo" class="nev-login-logo">
+            <img src="nev-logo-transparent-v2.png?v=2" alt="NEV Logo" width="126" height="126" fetchpriority="high" decoding="async" class="nev-login-logo">
             <h1><span class="nev-brand-accent">Nev</span>Absenku</h1>
             <p class="nev-login-caption">NETWORK EVOLUTION &middot; ATTENDANCE SYSTEM</p>
         </div>
@@ -1676,7 +1683,7 @@ APP
         <div class="sidebar-logo">
 
             <div class="sidebar-logo-icon">
-                <img src="./nev-logo.png?v=3" alt="Logo NEV" loading="eager" decoding="async">
+                <img src="./nev-logo.png?v=3" alt="Logo NEV" width="36" height="36" loading="lazy" decoding="async">
             </div>
 
             <span>NEV Absenku</span>
@@ -2538,6 +2545,20 @@ APP
 
                                 <div class="form-group">
 
+                                    <label>Jenis Pertemuan *</label>
+
+                                    <select
+                                        id="hrdMeetingMode"
+                                        class="form-control"
+                                        onchange="toggleMeetingMode('hrd')">
+                                        <option value="On Site">On Site (Tatap Muka / Pakai Maps)</option>
+                                        <option value="Online">Online (Daring / Tanpa Maps)</option>
+                                    </select>
+
+                                </div>
+
+                                <div class="form-group">
+
                                     <label>Tanggal *</label>
 
                                     <input
@@ -2548,16 +2569,16 @@ APP
 
                                 </div>
 
-                                <div class="form-group">
+                            </div>
 
-                                    <label>Lokasi</label>
+                            <div class="form-group">
 
-                                    <input
-                                        id="hrdLocation"
-                                        class="form-control"
-                                        placeholder="Contoh: Ruang NEV">
+                                <label>Lokasi</label>
 
-                                </div>
+                                <input
+                                    id="hrdLocation"
+                                    class="form-control"
+                                    placeholder="Contoh: Ruang NEV">
 
                             </div>
 
@@ -2621,6 +2642,11 @@ APP
                             </div>
 
 
+                            <div id="hrdOnlineNotice" class="hidden" style="margin-bottom:14px;padding:11px 13px;border-radius:10px;background:#eef6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:12px;">
+                                <i class="fa-solid fa-video"></i> Mode <strong>Online</strong>: Validasi lokasi / Maps kantor dan titik khusus kegiatan tidak diaktifkan saat staf absen.
+                            </div>
+
+                            <div id="hrdGeoWrapper">
                             <div class="form-group">
 
                                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -2685,6 +2711,7 @@ APP
                                     Klik pada peta atau geser marker untuk mengatur titik lokasi.
                                 </p>
 
+                            </div>
                             </div>
 
 
@@ -3023,6 +3050,20 @@ APP
 
                                 <div class="form-group">
 
+                                    <label>Jenis Pertemuan *</label>
+
+                                    <select
+                                        id="koorMeetingMode"
+                                        class="form-control"
+                                        onchange="toggleMeetingMode('koor')">
+                                        <option value="On Site">On Site (Tatap Muka / Pakai Maps)</option>
+                                        <option value="Online">Online (Daring / Tanpa Maps)</option>
+                                    </select>
+
+                                </div>
+
+                                <div class="form-group">
+
                                     <label>Tanggal *</label>
 
                                     <input
@@ -3033,16 +3074,16 @@ APP
 
                                 </div>
 
-                                <div class="form-group">
+                            </div>
 
-                                    <label>Lokasi</label>
+                            <div class="form-group">
 
-                                    <input
-                                        id="koorLocation"
-                                        class="form-control"
-                                        placeholder="Lokasi">
+                                <label>Lokasi</label>
 
-                                </div>
+                                <input
+                                    id="koorLocation"
+                                    class="form-control"
+                                    placeholder="Lokasi">
 
                             </div>
 
@@ -3106,6 +3147,11 @@ APP
                             </div>
 
 
+                            <div id="koorOnlineNotice" class="hidden" style="margin-bottom:14px;padding:11px 13px;border-radius:10px;background:#eef6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:12px;">
+                                <i class="fa-solid fa-video"></i> Mode <strong>Online</strong>: Validasi lokasi / Maps tidak diaktifkan saat staf absen.
+                            </div>
+
+                            <div id="koorGeoWrapper">
                             <div class="form-group">
 
                                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -3170,6 +3216,7 @@ APP
                                     Klik pada peta atau geser marker untuk mengatur titik lokasi.
                                 </p>
 
+                            </div>
                             </div>
 
 
@@ -4143,15 +4190,30 @@ APP
                             <div><h3><i class="fa-solid fa-inbox"></i> Kotak Masuk Pengaduan</h3><p>Pengaduan staf hanya dapat ditinjau dan ditanggapi oleh HRD.</p></div>
                             <button type="button" class="btn btn-secondary" onclick="loadHrdComplaints()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
                         </div>
-                        <div class="complaint-filter">
-                            <label for="hrdComplaintFilter">Filter status</label>
-                            <select id="hrdComplaintFilter" class="form-control" onchange="renderHrdComplaints()">
-                                <option value="Semua">Semua status</option>
-                                <option value="Menunggu">Menunggu</option>
-                                <option value="Diproses">Diproses</option>
-                                <option value="Selesai">Selesai</option>
-                                <option value="Ditolak">Ditolak</option>
-                            </select>
+                        <div class="complaint-hrd-toolbar">
+                            <div class="complaint-filter">
+                                <label for="hrdComplaintFilter">Filter status</label>
+                                <select id="hrdComplaintFilter" class="form-control" onchange="renderHrdComplaints(1)">
+                                    <option value="Semua">Semua status</option>
+                                    <option value="Menunggu">Menunggu</option>
+                                    <option value="Diproses">Diproses</option>
+                                    <option value="Selesai">Selesai</option>
+                                    <option value="Ditolak">Ditolak</option>
+                                </select>
+                            </div>
+                            <div class="complaint-filter">
+                                <label for="hrdComplaintLimit">Tampilkan baris</label>
+                                <select id="hrdComplaintLimit" class="form-control" onchange="onHrdComplaintLimitChange()">
+                                    <option value="10" selected>10 baris</option>
+                                    <option value="20">20 baris</option>
+                                    <option value="25">25 baris</option>
+                                    <option value="50">50 baris</option>
+                                    <option value="100">100 baris</option>
+                                    <option value="all">Semua baris</option>
+                                    <option value="custom">Atur jumlah sendiri…</option>
+                                </select>
+                                <input id="hrdComplaintCustomLimit" type="number" min="1" max="500" class="form-control hidden" style="max-width:110px;" placeholder="Jumlah" oninput="renderHrdComplaints(1)">
+                            </div>
                         </div>
                         <div id="hrdComplaintList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat pengaduan…</div></div>
                     </section>
@@ -4539,6 +4601,10 @@ SURAT PERINGATAN: FORM TERBIT + DETAIL
             </div>
             <div id="spHint" class="sp-hint"></div>
             <div class="form-group">
+                <label>Nomor SP *</label>
+                <input id="spNumber" type="text" class="form-control" maxlength="80" placeholder="Contoh: 001/SP/NEV/XII/2026" required>
+            </div>
+            <div class="form-group">
                 <label>Tingkat SP</label>
                 <select id="spLevel" class="form-control">
                     <option value="SP1">SP1 - Peringatan pertama</option>
@@ -4555,8 +4621,14 @@ SURAT PERINGATAN: FORM TERBIT + DETAIL
                 <textarea id="spAction" class="form-control" rows="3" maxlength="500" placeholder="Contoh: Wajib hadir pada seluruh kegiatan 1 bulan ke depan."></textarea>
             </div>
             <div class="form-group" style="margin-bottom:0;">
-                <label>Berlaku hingga <span style="font-weight:400;color:#888;">(opsional)</span></label>
-                <input id="spValidUntil" type="date" class="form-control">
+                <label>Berlaku hingga</label>
+                <select id="spValidMode" class="form-control" onchange="toggleSpValidMode()">
+                    <option value="period_end">Sampai periode berakhir</option>
+                    <option value="date">Sampai tanggal tertentu</option>
+                </select>
+                <div id="spValidUntilWrap" class="hidden" style="margin-top:8px;">
+                    <input id="spValidUntil" type="date" class="form-control">
+                </div>
             </div>
             <div class="form-group" style="margin-bottom:0;">
                 <label>Dokumen SP PDF <span style="font-weight:400;color:#888;">(opsional)</span></label>
@@ -5317,10 +5389,26 @@ function readExpireMinutes(prefix, start, end){
     return { ok:true, value:m };
 }
 
+function toggleMeetingMode(role){
+    const mode = document.getElementById(`${role}MeetingMode`)?.value === "Online" ? "Online" : "On Site";
+    const geoWrapper = document.getElementById(`${role}GeoWrapper`);
+    const onlineNotice = document.getElementById(`${role}OnlineNotice`);
+    const locInput = document.getElementById(`${role}Location`);
+    if(geoWrapper) geoWrapper.classList.toggle("hidden", mode==="Online");
+    if(onlineNotice) onlineNotice.classList.toggle("hidden", mode!=="Online");
+    if(mode==="Online" && typeof resetSessionGeoForm==="function") resetSessionGeoForm(role);
+    if(locInput){
+        locInput.placeholder = mode==="Online"
+            ? "Contoh: Zoom / Google Meet"
+            : (role==="hrd" ? "Contoh: Ruang NEV" : "Lokasi");
+    }
+}
+
 function generateQR(event,creatorRole){
     event.preventDefault();
     let activity, division, date, start, end, location, notes;
     const geoRole = creatorRole==="HRD" ? "hrd" : "koor";
+    const meetingMode = document.getElementById(`${geoRole}MeetingMode`)?.value === "Online" ? "Online" : "On Site";
 
     if(creatorRole==="HRD"){
         activity=document.getElementById("hrdActivity").value;
@@ -5366,10 +5454,10 @@ function generateQR(event,creatorRole){
     if(!expireRes.ok) return;
     const expireMinutes = expireRes.value;
 
-    // Lokasi & radius khusus kegiatan ini (opsional, memperketat absensi).
+    // Lokasi & radius khusus kegiatan ini (opsional, hanya untuk On Site).
     let geoEnabled=false, geoLat=null, geoLng=null, geoRadius=null;
     const geoCheckbox=document.getElementById(`${geoRole}GeoEnabled`);
-    if(geoCheckbox && geoCheckbox.checked){
+    if(meetingMode==="On Site" && geoCheckbox && geoCheckbox.checked){
         const latVal=document.getElementById(`${geoRole}GeoLat`).value;
         const lngVal=document.getElementById(`${geoRole}GeoLng`).value;
         const lat=parseFloat(latVal), lng=parseFloat(lngVal);
@@ -5386,9 +5474,10 @@ function generateQR(event,creatorRole){
     const session={
         id: "SESSION-"+Date.now(),
         activity, division: division || "-", date, start, end,
-        location: location || "-", notes: notes || "-",
+        location: (location && location.trim()) || (meetingMode==="Online" ? "Online" : "-"), notes: notes || "-",
         creatorId: currentUser.id, creatorName: currentUser.name, creatorRole,
         active:true, createdAt: new Date().toISOString(),
+        meetingMode,
         geoEnabled, geoLat, geoLng, geoRadius, expireMinutes
     };
     session.token = createShortToken();
@@ -5400,6 +5489,8 @@ function generateQR(event,creatorRole){
 
     renderGeneratedQR(creatorRole==="HRD" ? "hrd" : "koor", session);
     if(typeof resetSessionGeoForm==="function") resetSessionGeoForm(geoRole);
+    const modeSel = document.getElementById(`${geoRole}MeetingMode`);
+    if(modeSel){ modeSel.value = "On Site"; toggleMeetingMode(geoRole); }
     const expSel = document.getElementById(`${geoRole}Expire`);
     if(expSel){ expSel.value = ""; toggleExpireCustom(geoRole); }
     renderAll();
@@ -5493,6 +5584,7 @@ function renderGeneratedQR(type,session){
     details.innerHTML=`
         <div class="qr-info">
             <div class="qr-info-row"><span>Kegiatan</span><span>${escapeHTML(session.activity)}</span></div>
+            <div class="qr-info-row"><span>Pertemuan</span><span>${escapeHTML(session.meetingMode === "Online" ? "Online (Tanpa Maps)" : "On Site")}</span></div>
             <div class="qr-info-row"><span>Divisi</span><span>${escapeHTML(session.division)}</span></div>
             <div class="qr-info-row"><span>Lokasi</span><span>${escapeHTML(session.location && session.location!=="-" ? session.location : "Belum ditentukan")}</span></div>
             <div class="qr-info-row"><span>Tanggal</span><span>${escapeHTML(session.date)}</span></div>
@@ -6286,7 +6378,7 @@ function renderQRSessionList(type){
                             <td>${escapeHTML(s.date)}</td>
                             <td>${escapeHTML(s.start)} - ${escapeHTML(s.end)}${Number(s.expireMinutes)>0 ? `<br><span style="font-size:11px;color:#b45309;">QR s/d ${escapeHTML(getSessionDeadline(s))}</span>` : ""}</td>
                             <td>${escapeHTML(s.creatorName)}</td>
-                            <td class="qr-location-cell"><div class="qr-location-name">${escapeHTML(s.location && s.location!=="-" ? s.location : "Lokasi belum diisi")}</div>${s.geoEnabled ? `<span class="badge badge-active qr-radius-badge"><i class="fa-solid fa-location-dot"></i> Radius ${Number(s.geoRadius)||0} m</span>` : `<span class="qr-no-radius">Tanpa batas lokasi khusus</span>`}</td>
+                            <td class="qr-location-cell"><div class="qr-location-name">${escapeHTML(s.location && s.location!=="-" ? s.location : (s.meetingMode==="Online" ? "Online" : "Lokasi belum diisi"))}</div>${s.meetingMode==="Online" ? `<span class="badge badge-hadir qr-radius-badge"><i class="fa-solid fa-video"></i> Online · Tanpa Maps</span>` : (s.geoEnabled ? `<span class="badge badge-active qr-radius-badge"><i class="fa-solid fa-location-dot"></i> Radius ${Number(s.geoRadius)||0} m</span>` : `<span class="qr-no-radius">On Site · Tanpa batas lokasi khusus</span>`)}</td>
                             <td class="qr-status-cell"><span class="badge ${s.active ? "badge-active" : "badge-inactive"}">${s.active ? "Aktif" : "Nonaktif"}</span>${s.attendanceSubmitted ? `<span class="qr-submitted"><i class="fa-solid fa-paper-plane"></i> Disubmit</span>` : (s.creatorRole==="KOOR KP" ? `<span class="qr-draft"><i class="fa-regular fa-file-lines"></i> Draft Koor</span>` : "")}</td>
                             <td><div class="row-actions">
                                 <button class="btn btn-outline" style="padding:7px 9px;" onclick="loadSessionToQR('${jsId(s.id)}','${type}')" aria-label="Tampilkan QR sesi ${escapeHTML(s.activity)}">
@@ -6385,6 +6477,7 @@ function openEditQRSession(id,type){
  modal.innerHTML='<section role="dialog" aria-modal="true" style="background:#fff;color:#171717;width:min(100%,560px);max-height:92dvh;overflow:auto;border-radius:18px;padding:20px;">' +
  '<h3 style="margin:0 0 16px;">Edit QR Absensi</h3><form id="editQRSessionForm">' +
  '<div class="form-group"><label>Kegiatan</label><input id="editQRActivity" class="form-control" maxlength="100" required></div>' +
+ '<div class="form-group"><label>Jenis Pertemuan</label><select id="editQRMeetingMode" class="form-control"><option value="On Site">On Site</option><option value="Online">Online (Tanpa Maps)</option></select></div>' +
  '<div class="form-group"><label>Divisi</label><input id="editQRDivision" class="form-control" maxlength="80"></div>' +
  '<div class="form-group"><label>Lokasi Kegiatan</label><input id="editQRLocation" class="form-control" maxlength="120" placeholder="Contoh: Ruang NEV"></div>' +
  '<div class="form-group"><label>Tanggal</label><input id="editQRDate" type="date" class="form-control" required></div>' +
@@ -6394,7 +6487,7 @@ function openEditQRSession(id,type){
  '<div style="display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;"><button type="button" class="btn btn-outline" onclick="closeEditQRSession()">Batal</button><button id="editQRSaveButton" type="submit" class="btn btn-primary">Simpan Perubahan</button></div></form></section>';
  document.body.appendChild(modal);
  const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value||"";};
- set("editQRActivity",session.activity);set("editQRDivision",session.division);set("editQRLocation",session.location==="-"?"":session.location);set("editQRDate",session.date);set("editQRStart",session.start);set("editQREnd",session.end);set("editQRNotes",session.notes==="-"?"":session.notes);
+ set("editQRActivity",session.activity);set("editQRMeetingMode",session.meetingMode==="Online"?"Online":"On Site");set("editQRDivision",session.division);set("editQRLocation",session.location==="-"?"":session.location);set("editQRDate",session.date);set("editQRStart",session.start);set("editQREnd",session.end);set("editQRNotes",session.notes==="-"?"":session.notes);
  if(session.creatorRole==="KOOR KP")document.getElementById("editQRDivision").readOnly=true;
  modal.addEventListener("click",e=>{if(e.target===modal)closeEditQRSession();});
  document.getElementById("editQRSessionForm").addEventListener("submit",e=>saveEditedQRSession(e,id,type));
@@ -6406,11 +6499,13 @@ async function saveEditedQRSession(event,id,type){
  const old=sessions[index];
  if(currentUser.role==="KOOR KP"&&(old.creatorId!==currentUser.id||old.attendanceSubmitted===true)){toast("Sesi sudah dikunci atau bukan milik Anda.","error");return;}
  const value=id=>document.getElementById(id).value.trim();
- const activity=value("editQRActivity"),division=value("editQRDivision")||"-",location=value("editQRLocation")||"-",date=value("editQRDate"),start=value("editQRStart"),end=value("editQREnd"),notes=value("editQRNotes")||"-";
+ const activity=value("editQRActivity"),meetingMode=value("editQRMeetingMode")==="Online"?"Online":"On Site",division=value("editQRDivision")||"-",location=value("editQRLocation")||(meetingMode==="Online"?"Online":"-"),date=value("editQRDate"),start=value("editQRStart"),end=value("editQREnd"),notes=value("editQRNotes")||"-";
  if(!activity||!date||!start||!end||start>=end){toast("Periksa kegiatan, tanggal, dan jam. Jam selesai harus setelah jam mulai.","error");return;}
  if(old.creatorRole==="KOOR KP"&&(activity!=="Ngoprek"||division!==currentUser.division)){toast("Koor KP hanya dapat mengedit QR Ngoprek pada divisinya sendiri.","error");return;}
  if(Number(old.expireMinutes)>timeToMinutes(end)-timeToMinutes(start)){toast("Masa berlaku QR melebihi durasi baru. Sesuaikan masa berlaku melalui pembuatan QR baru.","error");return;}
- const updated={...old,activity,division,location,date,start,end,notes,updatedAt:new Date().toISOString()};sessions[index]=updated;
+ const updated={...old,activity,meetingMode,division,location,date,start,end,notes,updatedAt:new Date().toISOString()};
+ if(meetingMode==="Online"){updated.geoEnabled=false;updated.geoLat=null;updated.geoLng=null;updated.geoRadius=null;}
+ sessions[index]=updated;
  button.disabled=true;button.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
  try{await save(DB.sessions,sessions);currentQR[type]=updated;renderGeneratedQR(type,updated);renderAll();closeEditQRSession();toast("Perubahan QR berhasil disimpan dan disinkronkan.","success");}
  catch(error){currentQR[type]=updated;renderGeneratedQR(type,updated);renderAll();closeEditQRSession();toast("Perubahan tersimpan di perangkat, tetapi sinkronisasi server belum berhasil. Periksa antrean sinkronisasi.","warning");console.warn("Edit QR cloud sync:",error);}
@@ -7131,6 +7226,7 @@ function renderKoorAttendanceQrPreview(session){
     details.innerHTML=`
         <div class="qr-info" style="margin-top:0;">
             <div class="qr-info-row"><span>Kegiatan</span><span>${escapeHTML(session.activity)}</span></div>
+            <div class="qr-info-row"><span>Pertemuan</span><span>${escapeHTML(session.meetingMode === "Online" ? "Online (Tanpa Maps)" : "On Site")}</span></div>
             <div class="qr-info-row"><span>Divisi</span><span>${escapeHTML(session.division)}</span></div>
             <div class="qr-info-row"><span>Tanggal</span><span>${escapeHTML(session.date)}</span></div>
             <div class="qr-info-row"><span>Waktu</span><span>${escapeHTML(session.start)} - ${escapeHTML(session.end)}</span></div>
@@ -8944,30 +9040,30 @@ function consumePendingAttendance(){
 </script>
 
 <!-- Navigasi mobile berdasarkan role; hanya memanggil rute yang lolos validasi showPage(). -->
-<script src="responsive-navigation.js?v=9"></script>
+<script defer src="responsive-navigation.js?v=9"></script>
 
 <!-- File tambahan: fitur lokasi (geofencing) & selfie capture -->
-<script src="geo-selfie.js?v=4"></script>
+<script defer src="geo-selfie.js?v=5"></script>
 
 <!-- Adapter dashboard/profil STAF harus tersedia sebelum cloud-sync.js
      memulihkan sesi tersimpan dan langsung merender dashboard. -->
-<script src="staff-mobile.js?v=10"></script>
+<script defer src="staff-mobile.js?v=11"></script>
 
 <!-- Modul Evaluasi Staf yang sudah tersedia; hanya dihubungkan ke rute STAF. -->
-<script src="staff-evaluation.js?v=1"></script>
+<script defer src="staff-evaluation.js?v=1"></script>
 
 <!-- File tambahan: sinkronisasi terpusat ke backend MariaDB -->
-<script src="cloud-sync.js?v=4"></script>
+<script defer src="cloud-sync.js?v=4"></script>
 
 <!-- File tambahan: Surat Peringatan (SP) dari HRD ke staf / Koor KP -->
-<script src="sp-warning.js"></script>
-<script src="notifications.js?v=3"></script>
-<script src="priority-suite.js?v=1"></script>
-<script src="documents.js?v=1"></script>
-<script src="complaints.js?v=2"></script>
-<script src="aspirations.js?v=2"></script>
-<script src="achievements.js?v=2"></script>
-<script src="evaluations.js?v=1"></script>
+<script defer src="sp-warning.js?v=2"></script>
+<script defer src="notifications.js?v=3"></script>
+<script defer src="priority-suite.js?v=1"></script>
+<script defer src="documents.js?v=1"></script>
+<script defer src="complaints.js?v=3"></script>
+<script defer src="aspirations.js?v=2"></script>
+<script defer src="achievements.js?v=2"></script>
+<script defer src="evaluations.js?v=2"></script>
 
 </body>
 </html>

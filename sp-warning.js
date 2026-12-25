@@ -21,7 +21,8 @@ function spNewId(){
     return "SP-" + Date.now() + "-" + Math.floor(Math.random()*1000000);
 }
 function spIsExpired(w){
-    return !!(w && w.validUntil && String(w.validUntil) < getTodayWIB());
+    if(!w || w.validType==="period_end") return false;
+    return !!(w.validUntil && String(w.validUntil) < getTodayWIB());
 }
 function spDateLabel(ymd){
     if(!ymd) return "-";
@@ -29,6 +30,12 @@ function spDateLabel(ymd){
         return new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"long",year:"numeric"})
             .format(new Date(ymd + "T12:00:00+07:00"));
     }catch(e){ return String(ymd); }
+}
+function spValidUntilLabel(w){
+    if(!w) return "-";
+    if(w.validType==="period_end") return "Sampai periode berakhir";
+    if(w.validUntil) return spDateLabel(w.validUntil);
+    return "-";
 }
 function spLevelBadge(level){
     const lv = SP_LEVEL_ORDER[level] ? level : "SP1";
@@ -140,7 +147,7 @@ function renderHrdWarnings(){
                             <td>${spLevelBadge(w.level)}</td>
                             <td title="${escapeHTML(w.reason)}">${escapeHTML(spShort(w.reason, 40))}</td>
                             <td>${w.issuedAt ? escapeHTML(formatDateTimeWIB(w.issuedAt)) : "-"}</td>
-                            <td>${w.validUntil ? escapeHTML(spDateLabel(w.validUntil)) : "-"}</td>
+                            <td>${w.validType==="period_end" || w.validUntil ? escapeHTML(spValidUntilLabel(w)) : "-"}</td>
                             <td>${w.attachment ? `<button class="btn btn-outline" style="padding:6px 8px;" onclick="event.stopPropagation();downloadWarningAttachment('${jsId(w.id)}')" title="Buka PDF"><i class="fa-solid fa-file-pdf"></i></button>` : "-"}</td>
                             <td>${spReadBadge(w)}</td>
                             <td><div class="row-actions">
@@ -169,7 +176,12 @@ function openWarningForm(){
         (koor.length ? `<optgroup label="Koor KP">${koor.map(opt).join("")}</optgroup>` : "") +
         (staf.length ? `<optgroup label="Staf">${staf.map(opt).join("")}</optgroup>` : "");
     document.getElementById("spLevel").value = "SP1";
+    const numEl = document.getElementById("spNumber");
+    if(numEl) numEl.value = spLocalNumber();
+    const validModeEl = document.getElementById("spValidMode");
+    if(validModeEl) validModeEl.value = "period_end";
     ["spReason","spAction","spValidUntil","spPdfFile"].forEach(id=>{ const el=document.getElementById(id); if(el)el.value = ""; });
+    toggleSpValidMode();
     const pdfInfo=document.getElementById("spPdfInfo"); if(pdfInfo)pdfInfo.textContent="Hanya PDF, maksimal 3 MiB.";
     document.getElementById("spHint").innerHTML = "";
     const btn = document.getElementById("spSubmitBtn");
@@ -214,28 +226,38 @@ function readWarningPdf(file){
     });
 }
 
+function toggleSpValidMode(){
+    const mode = document.getElementById("spValidMode")?.value || "period_end";
+    const wrap = document.getElementById("spValidUntilWrap");
+    if(wrap) wrap.classList.toggle("hidden", mode!=="date");
+}
+
 async function submitWarning(){
     if(currentUser?.role!=="HRD"){ toast("Hanya HRD yang dapat menerbitkan SP.","error"); return; }
     const targetId = document.getElementById("spTarget").value;
+    const number = (document.getElementById("spNumber")?.value || "").trim();
     const level = document.getElementById("spLevel").value;
     const reason = document.getElementById("spReason").value.trim();
     const action = document.getElementById("spAction").value.trim();
-    const validUntil = document.getElementById("spValidUntil").value;
+    const validType = document.getElementById("spValidMode")?.value === "date" ? "date" : "period_end";
+    const validUntil = validType==="date" ? document.getElementById("spValidUntil").value : "";
     const pdfFile = document.getElementById("spPdfFile")?.files?.[0] || null;
 
     if(!targetId){ toast("Pilih penerima SP.","error"); return; }
+    if(!number){ toast("Nomor SP wajib diisi.","error"); document.getElementById("spNumber")?.focus(); return; }
     if(!SP_LEVEL_ORDER[level]){ toast("Tingkat SP tidak valid.","error"); return; }
     if(!reason){ toast("Alasan/pelanggaran wajib diisi.","error"); return; }
+    if(validType==="date" && !validUntil){ toast("Pilih tanggal berlaku SP.","error"); document.getElementById("spValidUntil")?.focus(); return; }
     if(validUntil && validUntil < getTodayWIB()){ toast("Tanggal berlaku tidak boleh sebelum hari ini.","error"); return; }
 
     const target = load(DB.users).find(u=>u.id===targetId);
     if(!target){ toast("Penerima tidak ditemukan.","error"); return; }
-    if(!confirm(`Terbitkan ${level} kepada ${target.name} (${target.role})?\n\nSP langsung terlihat oleh penerima.`)) return;
+    if(!confirm(`Terbitkan ${level} (${number}) kepada ${target.name} (${target.role})?\n\nSP langsung terlihat oleh penerima.`)) return;
 
     const btn = document.getElementById("spSubmitBtn");
     if(btn) btn.disabled = true;
 
-    const payload = { id:spNewId(), targetId, level, reason, action:action||null, validUntil:validUntil||null };
+    const payload = { id:spNewId(), number, targetId, level, reason, action:action||null, validType, validUntil:validUntil||null };
     try{
         const pdf=await readWarningPdf(pdfFile);
         if(pdf) Object.assign(payload,{pdfFileName:pdf.fileName,pdfMimeType:pdf.mimeType,pdfBase64:pdf.base64});
@@ -246,7 +268,7 @@ async function submitWarning(){
             record = json.record;
         }else{
             record = Object.assign({}, payload, {
-                number: spLocalNumber(),
+                number: number || spLocalNumber(),
                 targetName:target.name, targetUsername:target.username,
                 targetRole:target.role, targetDivision:target.division || null,
                 issuedBy:currentUser.id, issuedByName:currentUser.name,
@@ -314,7 +336,7 @@ function renderMyWarnings(){
             <div class="sp-card-foot">
                 <span><i class="fa-regular fa-calendar"></i> ${w.issuedAt ? escapeHTML(formatDateTimeWIB(w.issuedAt)) : "-"}</span>
                 <span><i class="fa-solid fa-user-shield"></i> ${escapeHTML(w.issuedByName || "HRD")}</span>
-                ${w.validUntil ? `<span>Berlaku hingga ${escapeHTML(spDateLabel(w.validUntil))}</span>` : ""}
+                ${w.validType==="period_end" || w.validUntil ? `<span>Berlaku: ${escapeHTML(spValidUntilLabel(w))}</span>` : ""}
             </div>
         </div>
     `).join("");
@@ -341,7 +363,7 @@ function openWarningDetail(id){
                 <dt>Jabatan</dt><dd>${escapeHTML(w.targetRole)}${w.targetDivision ? " • Divisi "+escapeHTML(w.targetDivision) : ""}</dd>
                 <dt>Tingkat</dt><dd>${spLevelBadge(w.level)}</dd>
                 <dt>Diterbitkan</dt><dd>${w.issuedAt ? escapeHTML(formatDateTimeWIB(w.issuedAt)) : "-"} oleh ${escapeHTML(w.issuedByName || "HRD")}</dd>
-                <dt>Berlaku hingga</dt><dd>${w.validUntil ? escapeHTML(spDateLabel(w.validUntil)) : "Tidak ditentukan"}</dd>
+                <dt>Berlaku hingga</dt><dd>${escapeHTML(w.validType==="period_end" || w.validUntil ? spValidUntilLabel(w) : "Tidak ditentukan")}</dd>
                 <dt>Status</dt><dd>${spReadBadge(w)}${w.readAt ? ` <span style="font-size:11px;color:#888;">${escapeHTML(formatDateTimeWIB(w.readAt))}</span>` : ""}</dd>
             ${w.attachment ? `<dt>Dokumen</dt><dd><i class="fa-solid fa-file-pdf"></i> ${escapeHTML(w.attachment.fileName || "Surat Peringatan.pdf")}</dd>` : ""}
             </dl>
@@ -439,7 +461,7 @@ async function downloadWarningPDF(id){
     field("Jabatan", w.targetRole + (w.targetDivision ? " - Divisi " + w.targetDivision : ""));
     field("Tingkat", w.level);
     field("Diterbitkan", (w.issuedAt ? formatDateTimeWIB(w.issuedAt) : "-") + " oleh " + (w.issuedByName || "HRD"));
-    field("Berlaku hingga", w.validUntil ? spDateLabel(w.validUntil) : "Tidak ditentukan");
+    field("Berlaku hingga", (w.validType==="period_end" || w.validUntil) ? spValidUntilLabel(w) : "Tidak ditentukan");
     y += 4;
     block("Alasan / pelanggaran", w.reason);
     if(w.action) block("Ketentuan / tindak lanjut", w.action);

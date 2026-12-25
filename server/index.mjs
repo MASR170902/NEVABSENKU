@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { createGzip } from "node:zlib";
+import { createGzip, gzipSync } from "node:zlib";
 import "dotenv/config";
 import express from "express";
 import mysql from "mysql2/promise";
@@ -715,7 +715,8 @@ function validateSession(raw, actor, old) {
   if (division !== "-" && !/^[A-Za-z0-9 _.-]{1,40}$/.test(division)) return null;
   const token = String(raw.token || "");
   if (!/^NEV-ABS-[A-Za-z0-9_-]{4,4000}$/.test(token)) return null;
-  const geoEnabled = raw.geoEnabled === true || raw.geoEnabled === "true";
+  const meetingMode = raw.meetingMode === "Online" ? "Online" : "On Site";
+  const geoEnabled = meetingMode === "Online" ? false : (raw.geoEnabled === true || raw.geoEnabled === "true");
   const hasGeoLat = raw.geoLat !== null && raw.geoLat !== undefined && raw.geoLat !== "";
   const hasGeoLng = raw.geoLng !== null && raw.geoLng !== undefined && raw.geoLng !== "";
   const geoLat = hasGeoLat ? Number(raw.geoLat) : null;
@@ -765,6 +766,7 @@ function validateSession(raw, actor, old) {
     submittedAt: old?.submittedAt || null,
     submittedBy: old?.submittedBy || null,
     submittedByName: old?.submittedByName || null,
+    meetingMode,
     geoEnabled,
     geoLat: geoEnabled ? geoLat : null,
     geoLng: geoEnabled ? geoLng : null,
@@ -973,6 +975,7 @@ async function findSessionByToken(token) {
 }
 
 async function targetGeofence(session) {
+  if (session?.meetingMode === "Online") return null;
   const hasGeoCoords = session?.geoEnabled &&
     session.geoLat !== null && session.geoLat !== undefined && session.geoLat !== "" &&
     session.geoLng !== null && session.geoLng !== undefined && session.geoLng !== "" &&
@@ -1030,8 +1033,9 @@ async function addAttendance(actor, data) {
     throw apiError("Koordinat lokasi tidak valid.");
   }
 
+  const isOnlineSession = session.meetingMode === "Online";
   const target = await targetGeofence(session);
-  const geofenceRequired = session.creatorRole !== "KOOR KP" || Boolean(target);
+  const geofenceRequired = !isOnlineSession && (session.creatorRole !== "KOOR KP" || Boolean(target));
   if (geofenceRequired && !target) {
     throw apiError("Lokasi presensi belum dikonfigurasi HRD. Presensi belum dapat dilakukan.", 409);
   }
@@ -1705,7 +1709,9 @@ async function handleAction(body) {
     const target = targets[0];
     if (!target || !["STAF", "KOOR KP"].includes(target.role)) throw apiError("Penerima SP tidak valid.");
     if (!["SP1", "SP2", "SP3"].includes(data.level) || !String(data.reason || "").trim()) throw apiError("Data SP tidak valid.");
-    if (data.validUntil && !asDate(data.validUntil)) throw apiError("Tanggal berlaku SP tidak valid.");
+    const validType = data.validType === "period_end" ? "period_end" : data.validType === "date" ? "date" : null;
+    if (validType === "date" && !asDate(data.validUntil)) throw apiError("Tanggal berlaku SP wajib diisi dengan format yang valid.");
+    if (validType !== "period_end" && data.validUntil && !asDate(data.validUntil)) throw apiError("Tanggal berlaku SP tidak valid.");
     const pdfBase64 = String(data.pdfBase64 || "");
     const hasPdf = !!pdfBase64;
     if (hasPdf && (String(data.pdfMimeType || "") !== "application/pdf" || !/\.pdf$/i.test(String(data.pdfFileName || "")))) {
@@ -1723,6 +1729,8 @@ async function handleAction(body) {
       const match = String(warning.number || "").match(/^(\d+)\/SP\/NEV\/[IVX]+\/(\d{4})$/);
       return match && Number(match[2]) === year ? Math.max(maximum, Number(match[1])) : maximum;
     }, 0) + 1;
+    const manualNumber = String(data.number || "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
+    const number = manualNumber || `${String(sequence).padStart(3, "0")}/SP/NEV/${romanMonths[month - 1]}/${year}`;
     let attachmentRef = null;
     if (hasPdf) {
       const mediaUrl = await insertPdfMedia(pdfBase64, actor.id, String(data.pdfFileName || "surat-peringatan.pdf"));
@@ -1732,12 +1740,14 @@ async function handleAction(body) {
         uploadedAt: new Date().toISOString(), uploadedBy: actor.id
       };
     }
+    const validUntil = validType === "period_end" ? null : (asDate(data.validUntil) || null);
     const record = {
-      id, number: `${String(sequence).padStart(3, "0")}/SP/NEV/${romanMonths[month - 1]}/${year}`,
+      id, number,
       level: data.level, targetId: target.id, targetName: target.name,
       targetUsername: target.username, targetRole: target.role, targetDivision: target.division,
       reason: String(data.reason).slice(0, 1000), action: String(data.action || "").slice(0, 500),
-      validUntil: asDate(data.validUntil) || null, issuedBy: actor.id, issuedByName: actor.name,
+      validType: validType || (validUntil ? "date" : null),
+      validUntil, issuedBy: actor.id, issuedByName: actor.name,
       issuedAt: new Date().toISOString(), readAt: null, attachment: attachmentRef
     };
     await upsertRecord("warnings", record);
@@ -2394,8 +2404,19 @@ const publicFiles = new Set(fs.readdirSync(ROOT, { withFileTypes: true })
   .map(entry => entry.name));
 
 const indexHtmlTemplate = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml"
+};
+const staticGzipCache = new Map();
 
-function serveIndexHtml(_request, response) {
+function acceptsGzip(request) {
+  return /\bgzip\b/i.test(String(request.headers["accept-encoding"] || ""));
+}
+
+function serveIndexHtml(request, response) {
   const nonce = crypto.randomBytes(16).toString("base64");
   const html = indexHtmlTemplate.replace(
     /<script\b(?![^>]*\bnonce=)([^>]*)>/gi,
@@ -2404,16 +2425,47 @@ function serveIndexHtml(_request, response) {
   response.set({
     "Cache-Control": "no-store",
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": buildHtmlCsp(nonce)
+    "Content-Security-Policy": buildHtmlCsp(nonce),
+    "Vary": "Accept-Encoding"
   });
+  if (acceptsGzip(request)) {
+    response.set("Content-Encoding", "gzip");
+    response.send(gzipSync(Buffer.from(html, "utf8")));
+    return;
+  }
   response.send(html);
 }
 
 app.get("/", serveIndexHtml);
 app.get("/index.html", serveIndexHtml);
+app.get("/favicon.ico", (_request, response) => {
+  response.set("Cache-Control", "public, max-age=86400");
+  response.type("image/png").sendFile(path.join(ROOT, "nev-logo-transparent-v2.png"));
+});
 app.get("/:file", (request, response, next) => {
-  if (!publicFiles.has(request.params.file)) return next();
-  response.sendFile(path.join(ROOT, request.params.file));
+  const name = request.params.file;
+  if (!publicFiles.has(name)) return next();
+  const ext = path.extname(name).toLowerCase();
+  const filePath = path.join(ROOT, name);
+  if (MIME_TYPES[ext] && acceptsGzip(request)) {
+    let gz = staticGzipCache.get(name);
+    if (!gz) {
+      gz = gzipSync(fs.readFileSync(filePath));
+      staticGzipCache.set(name, gz);
+    }
+    response.set({
+      "Cache-Control": "public, max-age=14400",
+      "Content-Type": MIME_TYPES[ext],
+      "Content-Encoding": "gzip",
+      "Vary": "Accept-Encoding"
+    });
+    response.send(gz);
+    return;
+  }
+  if (/\.(?:png|webp|svg|css|js)$/i.test(name)) {
+    response.set("Cache-Control", "public, max-age=14400");
+  }
+  response.sendFile(filePath);
 });
 app.get("/api/*path", (_request, response) => response.status(404).json({ ok: false, error: "Endpoint tidak ditemukan." }));
 app.use((_request, response) => response.status(404).type("text/plain").send("Not found"));

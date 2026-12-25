@@ -5,7 +5,8 @@
  const setupStaffHeroVideo=()=>{
   const hero=document.querySelector(".staff-mobile-hero");
   const video=hero?.querySelector(".staff-mobile-hero-video");
-  if(!hero||!video)return;
+  if(!hero||!video||hero.dataset.videoInit==="1")return;
+  hero.dataset.videoInit="1";
   if(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){hero.classList.add("video-fallback");return;}
   const source=String(video.dataset.videoSrc||"").trim();
   if(!source){hero.classList.add("video-fallback");return;}
@@ -16,12 +17,12 @@
   const playPromise=video.play();
   if(playPromise?.catch)playPromise.catch(()=>{});
  };
- setupStaffHeroVideo();
  const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const dateWIB=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const prettyDate=()=>new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());
  window.staffRenderMobileHome=function(attendance,recent){
   if(typeof currentUser==="undefined"||!currentUser||currentUser.role!=="STAF")return;
+  setupStaffHeroVideo();
   const name=String(currentUser.name||"Staf").trim();
   if($("staffMobileName"))$("staffMobileName").textContent=name.split(/\s+/)[0];
   if($("staffMobileAvatar"))$("staffMobileAvatar").textContent=(name.charAt(0)||"S").toUpperCase();

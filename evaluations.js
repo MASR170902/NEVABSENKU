@@ -4,6 +4,8 @@
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const scaleHints=["Sangat Kurang","Kurang","Cukup","Baik","Sangat Baik"];
+ const letters="ABCDEFGH";
+ const chartPalette=["#3366cc","#dc3912","#ff9900","#109618","#990099","#0099c6","#dd4477","#66aa00"];
  let hrdForms=[],hrdStaff=[],stafForms=[];
 
  function fmtDate(value){
@@ -15,6 +17,28 @@
  function emptyBox(msg){return '<div class="complaint-empty"><i class="fa-regular fa-clipboard"></i><strong>'+esc(msg)+'</strong></div>';}
  function errorBox(id,msg){const el=$(id);if(el)el.innerHTML='<div class="complaint-empty complaint-error">'+esc(msg)+'</div>';}
 
+ function createOptionRow(value){
+  const item=document.createElement("div");
+  item.className="eval-q-opt-row";
+  item.innerHTML='<span class="eval-q-opt-letter">A.</span><input type="text" class="form-control eval-q-opt-input" maxlength="100" placeholder="Tulis pilihan jawaban…" value="'+esc(value||"")+'"><button type="button" class="eval-q-opt-del" title="Hapus opsi" aria-label="Hapus opsi"><i class="fa-solid fa-xmark"></i></button>';
+  item.querySelector(".eval-q-opt-del").addEventListener("click",()=>{
+   const list=item.parentElement;
+   if(!list||list.children.length<=2){toast("Pilihan ganda minimal memiliki 2 opsi.","error");return;}
+   item.remove();
+   renumberOptions(list);
+  });
+  return item;
+ }
+ function renumberOptions(listEl){
+  if(!listEl)return;
+  Array.from(listEl.children).forEach((row,idx)=>{
+   const badge=row.querySelector(".eval-q-opt-letter");
+   if(badge)badge.textContent=(letters[idx]||String(idx+1))+".";
+   const input=row.querySelector(".eval-q-opt-input");
+   if(input)input.placeholder="Pilihan "+(letters[idx]||idx+1);
+  });
+ }
+
  function createQuestionRow(initial){
   const row=document.createElement("div");
   row.className="eval-q-builder-item";
@@ -22,10 +46,24 @@
   row.innerHTML=
    '<div class="eval-q-builder-top"><span class="eval-q-badge">Pertanyaan</span><div style="display:flex;align-items:center;gap:10px"><label class="eval-q-required"><input type="checkbox" class="eval-q-req" '+(initial?.required===false?'':'checked')+'> Wajib diisi</label><button type="button" class="eval-q-remove"><i class="fa-solid fa-trash"></i> Hapus</button></div></div>'+
    '<div class="eval-q-builder-row"><input type="text" class="form-control eval-q-text" maxlength="300" placeholder="Tulis pertanyaan evaluasi…" required value="'+esc(initial?.label||"")+'">'+
-   '<select class="form-control eval-q-type"><option value="scale"'+(type==="scale"?" selected":"")+'>Skala 1–5</option><option value="choice"'+(type==="choice"?" selected":"")+'>Pilihan Ganda</option><option value="text"'+(type==="text"?" selected":"")+'>Isian / Esai</option></select></div>'+
-   '<div class="eval-q-options-wrap" '+(type==="choice"?"":"hidden")+'><label>Opsi pilihan ganda (pisahkan dengan baris baru, 2–8 opsi)<textarea class="form-control eval-q-options" rows="3" placeholder="Sangat Baik&#10;Baik&#10;Perlu Perbaikan">'+esc((initial?.options||[]).join("\n"))+'</textarea></label></div>';
-  const typeSel=row.querySelector(".eval-q-type"),optWrap=row.querySelector(".eval-q-options-wrap");
-  typeSel.addEventListener("change",()=>{optWrap.hidden=typeSel.value!=="choice";});
+   '<select class="form-control eval-q-type"><option value="scale"'+(type==="scale"?" selected":"")+'>Skala 1–5</option><option value="choice"'+(type==="choice"?" selected":"")+'>Pilihan Ganda (A, B, C...)</option><option value="text"'+(type==="text"?" selected":"")+'>Isian / Esai</option></select></div>'+
+   '<div class="eval-q-options-wrap" '+(type==="choice"?"":"hidden")+'><div class="eval-q-options-head"><span>Opsi Pilihan Ganda (A–H)</span><button type="button" class="btn btn-outline eval-q-add-opt"><i class="fa-solid fa-plus"></i> Tambah Opsi</button></div><div class="eval-q-opt-list"></div></div>';
+  const typeSel=row.querySelector(".eval-q-type"),optWrap=row.querySelector(".eval-q-options-wrap"),optList=row.querySelector(".eval-q-opt-list");
+  const initialOpts=Array.isArray(initial?.options)&&initial.options.length?initial.options:["","",""];
+  initialOpts.slice(0,8).forEach(opt=>optList.appendChild(createOptionRow(opt)));
+  renumberOptions(optList);
+  row.querySelector(".eval-q-add-opt").addEventListener("click",()=>{
+   if(optList.children.length>=8){toast("Maksimal 8 opsi (A–H) per pertanyaan.","error");return;}
+   optList.appendChild(createOptionRow(""));
+   renumberOptions(optList);
+  });
+  typeSel.addEventListener("change",()=>{
+   optWrap.hidden=typeSel.value!=="choice";
+   if(typeSel.value==="choice"&&optList.children.length<2){
+    while(optList.children.length<3)optList.appendChild(createOptionRow(""));
+    renumberOptions(optList);
+   }
+  });
   row.querySelector(".eval-q-remove").addEventListener("click",()=>{
    const list=$("hrdEvalQuestionList");
    if(!list||list.children.length<=1){toast("Minimal harus ada 1 pertanyaan evaluasi.","error");return;}
@@ -62,12 +100,14 @@
    const label=row.querySelector(".eval-q-text")?.value.trim()||"";
    const type=row.querySelector(".eval-q-type")?.value||"scale";
    const required=!!row.querySelector(".eval-q-req")?.checked;
-   const options=type==="choice"?(row.querySelector(".eval-q-options")?.value||"").split(/\r?\n/).map(s=>s.trim()).filter(Boolean):[];
+   const options=type==="choice"
+    ?Array.from(row.querySelectorAll(".eval-q-opt-input")).map(el=>el.value.trim()).filter(Boolean)
+    :[];
    return {label,type,required,options};
   });
   if(title.length<3){toast("Judul evaluasi minimal 3 karakter.","error");return;}
   if(questions.some(q=>q.label.length<3)){toast("Setiap pertanyaan minimal 3 karakter.","error");return;}
-  if(questions.some(q=>q.type==="choice"&&q.options.length<2)){toast("Pertanyaan pilihan ganda minimal memiliki 2 opsi.","error");return;}
+  if(questions.some(q=>q.type==="choice"&&new Set(q.options).size<2)){toast("Pertanyaan pilihan ganda minimal memiliki 2 opsi unik.","error");return;}
   const button=$("hrdEvalSubmitBtn");
   if(button){button.disabled=true;button.setAttribute("aria-busy","true");}
   try{
@@ -84,14 +124,79 @@
   }
  };
 
- function renderHrdScaleSummary(form){
-  const scaleQs=(form.questions||[]).filter(q=>q.type==="scale");
-  if(!scaleQs.length||!form.responses?.length)return "";
-  return '<div class="eval-q-stats-grid">'+scaleQs.map(q=>{
-   const vals=form.responses.map(r=>(r.answers||[]).find(a=>a.questionId===q.id)?.value).filter(v=>Number.isInteger(v));
-   const avg=vals.length?(vals.reduce((s,v)=>s+v,0)/vals.length).toFixed(2):"-";
-   return '<div class="eval-q-stat-box"><strong>'+esc(avg)+' / 5</strong><span>'+esc(q.label)+'</span></div>';
+ function polarPoint(cx,cy,r,angleDeg){
+  const rad=(angleDeg-90)*Math.PI/180;
+  return {x:cx+r*Math.cos(rad),y:cy+r*Math.sin(rad)};
+ }
+ function buildPieSvg(slices,total){
+  const cx=90,cy=90,r=82;
+  if(!total)return '<div class="eval-q-pie-empty">Belum ada respons</div>';
+  const nonZero=slices.filter(s=>s.count>0);
+  if(nonZero.length===1){
+   const s=nonZero[0];
+   return '<svg class="eval-q-pie-svg" viewBox="0 0 180 180" role="img" aria-label="Grafik distribusi jawaban"><circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="'+s.color+'" stroke="#ffffff" stroke-width="2"/><text x="'+cx+'" y="'+(cy+5)+'" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="700">100%</text></svg>';
+  }
+  let startAngle=0,paths="",labels="";
+  slices.forEach(s=>{
+   if(!s.count)return;
+   const pct=s.count/total*100;
+   const sweep=s.count/total*360;
+   const endAngle=startAngle+sweep;
+   const p1=polarPoint(cx,cy,r,startAngle);
+   const p2=polarPoint(cx,cy,r,endAngle);
+   const largeArc=sweep>180?1:0;
+   paths+='<path d="M '+cx+' '+cy+' L '+p1.x.toFixed(2)+' '+p1.y.toFixed(2)+' A '+r+' '+r+' 0 '+largeArc+' 1 '+p2.x.toFixed(2)+' '+p2.y.toFixed(2)+' Z" fill="'+s.color+'" stroke="#ffffff" stroke-width="2"><title>'+esc(s.label)+': '+s.count+' ('+pct.toFixed(1)+'%)</title></path>';
+   if(pct>=6){
+    const mid=polarPoint(cx,cy,r*0.62,startAngle+sweep/2);
+    labels+='<text x="'+mid.x.toFixed(2)+'" y="'+(mid.y+4).toFixed(2)+'" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">'+pct.toFixed(1)+'%</text>';
+   }
+   startAngle=endAngle;
+  });
+  return '<svg class="eval-q-pie-svg" viewBox="0 0 180 180" role="img" aria-label="Grafik distribusi jawaban">'+paths+labels+'</svg>';
+ }
+
+ function renderHrdQuestionCharts(form){
+  const responses=Array.isArray(form.responses)?form.responses:[];
+  const questions=Array.isArray(form.questions)?form.questions:[];
+  if(!questions.length||!responses.length)return "";
+  return '<div class="eval-q-charts-grid">'+questions.map((q,qIdx)=>{
+   const rawVals=responses.map(r=>(r.answers||[]).find(a=>a.questionId===q.id)?.value).filter(v=>v!==null&&v!==undefined&&v!=="");
+   if(q.type==="text"){
+    return '<div class="eval-q-chart-card"><h5>'+esc((qIdx+1)+". "+q.label)+'</h5><small class="eval-q-chart-count">'+rawVals.length+' jawaban teks diterima (lihat detail pada daftar responden di bawah)</small></div>';
+   }
+   let buckets=[];
+   if(q.type==="choice"){
+    buckets=(q.options||[]).map((opt,oIdx)=>({
+     label:(letters[oIdx]?letters[oIdx]+". ":"")+opt,
+     count:rawVals.filter(v=>String(v)===opt).length,
+     color:chartPalette[oIdx%chartPalette.length]
+    }));
+   }else{
+    buckets=[1,2,3,4,5].map((n,sIdx)=>({
+     label:n+" — "+scaleHints[n-1],
+     count:rawVals.filter(v=>Number(v)===n).length,
+     color:chartPalette[sIdx%chartPalette.length]
+    }));
+   }
+   const total=buckets.reduce((sum,b)=>sum+b.count,0);
+   const avgLine=q.type==="scale"&&total>0?' · Rata-rata: <strong>'+(rawVals.reduce((s,v)=>s+Number(v),0)/total).toFixed(2)+' / 5</strong>':"";
+   const legend=buckets.map(b=>{
+    const pct=total?(b.count/total*100).toFixed(1):"0.0";
+    return '<div class="eval-q-legend-item"><span class="eval-q-legend-dot" style="background:'+b.color+'"></span><span class="eval-q-legend-label">'+esc(b.label)+'</span><span class="eval-q-legend-val">'+pct+'% ('+b.count+')</span></div>';
+   }).join("");
+   return '<div class="eval-q-chart-card"><h5>'+esc((qIdx+1)+". "+q.label)+'</h5><small class="eval-q-chart-count">'+total+' respons'+avgLine+'</small><div class="eval-q-chart-body"><div class="eval-q-pie-wrap">'+buildPieSvg(buckets,total)+'</div><div class="eval-q-legend">'+legend+'</div></div></div>';
   }).join("")+'</div>';
+ }
+
+ function formatAnswerDisplay(ans,form){
+  if(ans.value===null||ans.value===undefined||ans.value==="")return "-";
+  if(ans.type==="scale")return ans.value+" / 5 ("+(scaleHints[Number(ans.value)-1]||"")+")";
+  if(ans.type==="choice"){
+   const q=(form?.questions||[]).find(item=>item.id===ans.questionId);
+   const idx=q&&Array.isArray(q.options)?q.options.indexOf(String(ans.value)):-1;
+   return idx>=0&&letters[idx]?letters[idx]+". "+ans.value:String(ans.value);
+  }
+  return String(ans.value);
  }
 
  function exportEvaluationExcel(form){
@@ -103,8 +208,8 @@
    r.division||"-",
    fmtDate(r.submittedAt),
    ...(form.questions||[]).map(q=>{
-    const ans=(r.answers||[]).find(a=>a.questionId===q.id)?.value;
-    return ans===null||ans===undefined||ans===""?"-":String(ans);
+    const ans=(r.answers||[]).find(a=>a.questionId===q.id);
+    return ans?formatAnswerDisplay(ans,form):"-";
    })
   ]);
   const safeName=String(form.title||"evaluasi").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"evaluasi";
@@ -156,12 +261,12 @@
    return '<article class="eval-q-card" data-form-id="'+esc(form.id)+'">'+
     '<div class="eval-q-card-head"><div><div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+(form.questions?.length||0)+' Pertanyaan</span><span class="complaint-category">'+responses.length+' / '+targetUsers.length+' Terisi</span></div><h4 class="eval-q-card-title">'+esc(form.title)+'</h4><span class="eval-q-card-meta">Dibuat '+esc(fmtDate(form.createdAt))+' oleh '+esc(form.creatorName||"HRD")+'</span></div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
     (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
-    renderHrdScaleSummary(form)+
     '<div class="eval-q-actions"><button type="button" class="btn btn-secondary eval-btn-toggle"><i class="fa-solid '+(active?"fa-lock":"fa-lock-open")+'"></i> '+(active?"Tutup Kuesioner":"Aktifkan Kembali")+'</button><button type="button" class="btn btn-primary eval-btn-export"><i class="fa-solid fa-file-excel"></i> Simpan Data</button><button type="button" class="btn btn-danger eval-btn-delete"><i class="fa-solid fa-trash"></i> Hapus Evaluasi</button></div>'+
+    renderHrdQuestionCharts(form)+
     (pendingUsers.length?'<div class="eval-q-missing-box"><strong>Belum mengisi ('+pendingUsers.length+'):</strong> '+pendingUsers.map(u=>esc(u.name)).join(", ")+'</div>':'')+
     '<div class="eval-q-responses">'+(responses.length?responses.map(resp=>
      '<div class="eval-q-resp-card" data-resp-id="'+esc(resp.id)+'"><div class="eval-q-resp-head"><div><strong>'+esc(resp.staffName||"-")+'</strong><small>'+esc(resp.staffUsername||"-")+' · '+esc(resp.division||"-")+' · '+esc(fmtDate(resp.submittedAt))+'</small></div><button type="button" class="eval-q-remove eval-resp-delete"><i class="fa-solid fa-trash"></i> Hapus Jawaban</button></div>'+
-     '<div class="eval-q-answer-list">'+(resp.answers||[]).map(ans=>'<div class="eval-q-answer-item"><b>'+esc(ans.label)+'</b><span>'+esc(ans.value===null||ans.value===""?"-":ans.type==="scale"?ans.value+" / 5":ans.value)+'</span></div>').join("")+'</div></div>'
+     '<div class="eval-q-answer-list">'+(resp.answers||[]).map(ans=>'<div class="eval-q-answer-item"><b>'+esc(ans.label)+'</b><span>'+esc(formatAnswerDisplay(ans,form))+'</span></div>').join("")+'</div></div>'
     ).join(""):'<div class="complaint-awaiting">Belum ada staf yang mengisi kuesioner ini.</div>')+'</div></article>';
   }).join("");
 
@@ -209,7 +314,7 @@
    return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="scale" data-q-req="'+req+'"><div class="eval-q-field-label">'+(idx+1)+'. '+esc(q.label)+reqMark+'</div><div class="eval-q-scale-row">'+[1,2,3,4,5].map(n=>'<label class="eval-q-scale-opt"><input type="radio" name="'+esc(name)+'" value="'+n+'"'+(req&&n===1?" required":"")+'><strong>'+n+'</strong><small style="font-size:9px;font-weight:500">'+scaleHints[n-1]+'</small></label>').join("")+'</div></div>';
   }
   if(q.type==="choice"){
-   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="choice" data-q-req="'+req+'"><div class="eval-q-field-label">'+(idx+1)+'. '+esc(q.label)+reqMark+'</div><div class="eval-q-choice-list">'+(q.options||[]).map((opt,oIdx)=>'<label class="eval-q-choice-opt"><input type="radio" name="'+esc(name)+'" value="'+esc(opt)+'"'+(req&&oIdx===0?" required":"")+'><span>'+esc(opt)+'</span></label>').join("")+'</div></div>';
+   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="choice" data-q-req="'+req+'"><div class="eval-q-field-label">'+(idx+1)+'. '+esc(q.label)+reqMark+'</div><div class="eval-q-choice-list">'+(q.options||[]).map((opt,oIdx)=>'<label class="eval-q-choice-opt"><input type="radio" name="'+esc(name)+'" value="'+esc(opt)+'"'+(req&&oIdx===0?" required":"")+'><strong class="eval-q-choice-letter">'+(letters[oIdx]?letters[oIdx]+".":"")+'</strong><span>'+esc(opt)+'</span></label>').join("")+'</div></div>';
   }
   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="text" data-q-req="'+req+'"><label class="eval-q-field-label" for="'+esc(name)+'">'+(idx+1)+'. '+esc(q.label)+reqMark+'</label><textarea id="'+esc(name)+'" class="form-control eval-q-textarea" rows="3" maxlength="2000" placeholder="Tulis jawaban Anda…"'+(req?" required":"")+'></textarea></div>';
  }
@@ -236,7 +341,7 @@
    return '<article class="eval-q-card" data-form-id="'+esc(form.id)+'">'+
     '<div class="eval-q-card-head"><div><div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+(form.questions?.length||0)+' Pertanyaan</span></div><h4 class="eval-q-card-title">'+esc(form.title)+'</h4><span class="eval-q-card-meta">Dari '+esc(form.creatorName||"HRD")+' · '+esc(fmtDate(form.createdAt))+'</span></div><span class="eval-q-status '+(resp?"done":"todo")+'">'+(resp?"Sudah Diisi":"Perlu Diisi")+'</span></div>'+
     (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
-    (resp?'<div class="eval-q-answer-list"><div class="complaint-awaiting" style="margin:0">Dikirim pada '+esc(fmtDate(resp.submittedAt))+'</div>'+(resp.answers||[]).map(ans=>'<div class="eval-q-answer-item"><b>'+esc(ans.label)+'</b><span>'+esc(ans.value===null||ans.value===""?"-":ans.type==="scale"?ans.value+" / 5":ans.value)+'</span></div>').join("")+'</div>':
+    (resp?'<div class="eval-q-answer-list"><div class="complaint-awaiting" style="margin:0">Dikirim pada '+esc(fmtDate(resp.submittedAt))+'</div>'+(resp.answers||[]).map(ans=>'<div class="eval-q-answer-item"><b>'+esc(ans.label)+'</b><span>'+esc(formatAnswerDisplay(ans,form))+'</span></div>').join("")+'</div>':
      '<form class="eval-q-fill-form" data-form-id="'+esc(form.id)+'">'+(form.questions||[]).map((q,idx)=>renderStafField(form.id,q,idx)).join("")+'<button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Kirim Jawaban Evaluasi</button></form>')+
    '</article>';
   }).join("");
