@@ -401,7 +401,7 @@
     if (!modal) {
       modal = document.createElement("div");
       modal.id = "hrdAchievementReviewModal";
-      modal.className = "modal-backdrop";
+      modal.className = "modal";
       modal.innerHTML = '<div class="modal-box" style="max-width:640px;"><div class="modal-header"><h3>Verifikasi NEV Achievements</h3><button type="button" class="modal-close" id="hrdAchModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdAchModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdAchModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdAchModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan verifikasi</button></div></div>';
       document.body.appendChild(modal);
       const close = () => modal.classList.remove("show");
@@ -451,24 +451,34 @@
       `<div class="complaint-table-meta"><span>Menampilkan <strong>${startIdx + 1}–${endIdx}</strong> dari <strong>${items.length}</strong> pencapaian</span><span>Halaman ${hrdPage} / ${totalPages}</span></div>` +
       `<div class="table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Staf</th><th>Kategori &amp; Tingkat</th><th>Judul Pencapaian</th><th>Lampiran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>` +
       slice.map(item => {
-        const photos = Array.isArray(item.photos) ? item.photos.length : 0;
-        const badges = [];
-        if (photos) badges.push(`<span class="badge"><i class="fa-regular fa-image"></i> ${photos} foto</span>`);
-        if (item.attachment?.mediaUrl) badges.push(`<span class="badge"><i class="fa-solid fa-file-pdf"></i> PDF</span>`);
-        if (item.evidenceUrl) badges.push(`<span class="badge"><i class="fa-solid fa-link"></i> Tautan</span>`);
+        const photos = Array.isArray(item.photos) ? item.photos : [];
+        const firstPhoto = photos[0];
+        const parts = [];
+        if (photos.length) {
+          parts.push(`<button type="button" class="achievement-photo-btn" data-lightbox-photo="${escapeHtml(firstPhoto)}" data-lightbox-title="${escapeHtml(item.title || "Bukti Pencapaian")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto 1`)}" aria-label="Lihat foto bukti"><img class="proof-thumb" data-ach-photo="${escapeHtml(firstPhoto)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti pencapaian"></button>`);
+          if (photos.length > 1) parts.push(`<span class="badge">${photos.length} foto</span>`);
+        }
+        if (item.attachment?.mediaUrl) {
+          parts.push(`<button type="button" class="btn btn-outline btn-download-ach-doc" style="padding:4px 8px;font-size:11px;" data-doc-id="${escapeHtml(item.id)}" data-doc-name="${escapeHtml(item.attachment.fileName || "sertifikat.pdf")}" title="Unduh Dokumen PDF"><i class="fa-solid fa-file-pdf"></i> PDF</button>`);
+        }
+        if (item.evidenceUrl && /^https:\/\//i.test(item.evidenceUrl)) {
+          parts.push(`<a class="badge" href="${escapeHtml(item.evidenceUrl)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-link"></i> Tautan</a>`);
+        }
         return `
         <tr>
           <td style="white-space:nowrap;">${escapeHtml(formatDate(item.achievementDate || item.submittedAt))}</td>
           <td><strong>${escapeHtml(item.staffName)}</strong><div style="font-size:12px;color:#666;">${escapeHtml(item.staffUsername)} &bull; ${escapeHtml(item.division || "-")}</div></td>
           <td><div style="font-weight:700;">${escapeHtml(item.category || "-")}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.level || "-")}</div></td>
           <td><div style="font-weight:700;">${escapeHtml(item.title)}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.organizer || item.role || (item.response ? "Sudah ditinjau" : "-"))}</div></td>
-          <td>${badges.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;">${badges.join("")}</div>` : '<span style="color:#999;">-</span>'}</td>
+          <td>${parts.length ? `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">${parts.join("")}</div>` : '<span style="color:#999;">-</span>'}</td>
           <td>${statusBadge(item.status)}</td>
           <td><div class="row-actions"><button type="button" class="btn btn-outline btn-review-ach" data-id="${escapeHtml(item.id)}"><i class="fa-solid fa-eye"></i> Tinjau</button><button type="button" class="btn btn-danger btn-delete-ach" data-id="${escapeHtml(item.id)}" aria-label="Hapus pencapaian"><i class="fa-solid fa-trash"></i></button></div></td>
         </tr>`;
       }).join("") +
       `</tbody></table></div>` +
       (totalPages > 1 ? `<div class="complaint-pagination"><button type="button" class="btn btn-outline" id="hrdAchPrev" ${hrdPage <= 1 ? "disabled" : ""}>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline" id="hrdAchNext" ${hrdPage >= totalPages ? "disabled" : ""}>Berikutnya &raquo;</button></div>` : "");
+
+    bindInteractive(box);
 
     box.querySelectorAll(".btn-review-ach").forEach(btn => btn.addEventListener("click", () => {
       const found = hrdRecords.find(x => x.id === btn.dataset.id);

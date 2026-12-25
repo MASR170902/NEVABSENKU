@@ -299,7 +299,7 @@
     if (!modal) {
       modal = document.createElement("div");
       modal.id = "hrdAspirationReviewModal";
-      modal.className = "modal-backdrop";
+      modal.className = "modal";
       modal.innerHTML = '<div class="modal-box" style="max-width:600px;"><div class="modal-header"><h3>Tindak Lanjut Aspirasi</h3><button type="button" class="modal-close" id="hrdAspirationModalClose" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button></div><div class="modal-body" id="hrdAspirationModalBody"></div><div class="modal-footer"><button type="button" class="btn btn-outline" id="hrdAspirationModalCancel">Tutup</button><button type="button" class="btn btn-primary" id="hrdAspirationModalSave"><i class="fa-solid fa-floppy-disk"></i> Simpan tindak lanjut</button></div></div>';
       document.body.appendChild(modal);
       const close = () => modal.classList.remove("show");
@@ -348,19 +348,25 @@
       `<div class="complaint-table-meta"><span>Menampilkan <strong>${startIdx + 1}–${endIdx}</strong> dari <strong>${items.length}</strong> aspirasi</span><span>Halaman ${hrdPage} / ${totalPages}</span></div>` +
       `<div class="table-wrapper"><table class="data-table"><thead><tr><th>Tanggal</th><th>Pengirim</th><th>Kategori &amp; Judul</th><th>Bukti</th><th>Status</th><th>Aksi</th></tr></thead><tbody>` +
       slice.map(item => {
-        const photoCount = Array.isArray(item.photos) ? item.photos.length : 0;
+        const photos = Array.isArray(item.photos) ? item.photos : [];
+        const firstPhoto = photos[0];
+        const proofCell = photos.length
+          ? `<div style="display:flex;align-items:center;gap:6px;"><button type="button" class="achievement-photo-btn" data-lightbox-photo="${escapeHtml(firstPhoto)}" data-lightbox-title="${escapeHtml(item.subject || "Bukti Aspirasi")}" data-lightbox-sub="${escapeHtml(`${item.staffName || ""} • Foto 1`)}" aria-label="Lihat foto bukti"><img class="proof-thumb" data-proof-photo="${escapeHtml(firstPhoto)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bukti aspirasi"></button>${photos.length > 1 ? `<span class="badge">${photos.length} foto</span>` : ""}</div>`
+          : '<span style="color:#999;">-</span>';
         return `
         <tr>
           <td style="white-space:nowrap;">${escapeHtml(formatShortDate(item.submittedAt))}</td>
           <td><strong>${escapeHtml(item.staffName)}</strong><div style="font-size:12px;color:#666;">${escapeHtml(item.staffUsername)} &bull; ${escapeHtml(item.division || "-")}</div></td>
           <td><div style="font-weight:700;">${escapeHtml(item.subject)}</div><div style="font-size:12px;color:#666;">${escapeHtml(item.category || "Umum")}${item.response ? " • Sudah ditanggapi" : ""}</div></td>
-          <td>${photoCount ? `<span class="badge"><i class="fa-regular fa-image"></i> ${photoCount} foto</span>` : '<span style="color:#999;">-</span>'}</td>
+          <td>${proofCell}</td>
           <td>${statusBadge(item.status)}</td>
           <td><div class="row-actions"><button type="button" class="btn btn-outline btn-review-aspiration" data-id="${escapeHtml(item.id)}"><i class="fa-solid fa-eye"></i> Tinjau</button><button type="button" class="btn btn-danger btn-delete-aspiration" data-id="${escapeHtml(item.id)}" aria-label="Hapus aspirasi"><i class="fa-solid fa-trash"></i></button></div></td>
         </tr>`;
       }).join("") +
       `</tbody></table></div>` +
       (totalPages > 1 ? `<div class="complaint-pagination"><button type="button" class="btn btn-outline" id="hrdAspPrev" ${hrdPage <= 1 ? "disabled" : ""}>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline" id="hrdAspNext" ${hrdPage >= totalPages ? "disabled" : ""}>Berikutnya &raquo;</button></div>` : "");
+
+    bindPhotos(container);
 
     container.querySelectorAll(".btn-review-aspiration").forEach(btn => btn.addEventListener("click", () => {
       const found = hrdRecords.find(x => x.id === btn.dataset.id);
