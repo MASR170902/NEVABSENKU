@@ -7,7 +7,7 @@
  const letters="ABCDEFGH";
  const chartPalette=["#dc2626","#ea580c","#d97706","#2563eb","#16a34a","#7c3aed","#0891b2","#db2777"];
 
- let hrdForms=[],hrdStaff=[],hrdSummary=null,stafForms=[];
+ let hrdForms=[],hrdStaff=[],stafForms=[];
  let editingFormId=null;
  let editingFormStatus=null;
  let activeFormId=null;
@@ -228,12 +228,10 @@
    :"Tidak Wajib: Staf dapat mengisi evaluasi tanpa pembatasan akses terhadap fitur lainnya.";
  };
  function showHrdView(view){
-  const topSum=$("hrdEvalTopSummary");
   const builder=$("hrdEvalBuilderSection");
   const overview=$("hrdEvalOverviewSection");
   const detail=$("hrdEvalDetailSection");
   const review=$("hrdEvalReviewSection");
-  if(topSum)topSum.classList.toggle("hidden",view!=="overview");
   if(builder)builder.classList.toggle("hidden",view!=="overview");
   if(overview)overview.classList.toggle("hidden",view!=="overview");
   if(detail)detail.classList.toggle("hidden",view!=="detail");
@@ -624,10 +622,8 @@
    if(!result?.ok)throw new Error(result?.error||"Data evaluasi tidak dapat dimuat.");
    hrdForms=Array.isArray(result.forms)?result.forms:[];
    hrdStaff=Array.isArray(result.staff)?result.staff:[];
-   hrdSummary=result.summary||null;
    syncTargetDivisionOptions();
    syncCreatorFilterOptions();
-   renderHrdTopSummary();
    renderHrdEvaluations();
    syncEvaluationNotifications("HRD",hrdForms);
    if(activeFormId){
@@ -663,27 +659,6 @@
   const creators=[...new Set(hrdForms.map(f=>f.creatorName||"Admin HRD"))].sort((a,b)=>a.localeCompare(b,"id"));
   sel.innerHTML='<option value="all">Semua Pembuat</option>'+creators.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
   if([...sel.options].some(o=>o.value===current))sel.value=current;
- }
- function renderHrdTopSummary(){
-  const wrap=$("hrdEvalTopSummary");if(!wrap)return;
-  const s=hrdSummary||{
-   totalForms:hrdForms.length,
-   activeForms:hrdForms.filter(f=>f.status==="active").length,
-   mandatoryForms:hrdForms.filter(f=>f.status==="active"&&f.mandatory).length,
-   uniqueTargetStaff:new Set(hrdForms.filter(f=>f.status!=="draft").flatMap(f=>getTargetStaffForForm(f).map(u=>u.id))).size,
-   notStartedAssignments:hrdForms.filter(f=>f.status==="active").reduce((sum,f)=>sum+computeFormCounts(f).belum,0),
-   inProgressAssignments:hrdForms.filter(f=>f.status==="active").reduce((sum,f)=>sum+computeFormCounts(f).proses,0),
-   completedAssignments:hrdForms.filter(f=>f.status==="active").reduce((sum,f)=>sum+computeFormCounts(f).selesai,0)
-  };
-  wrap.innerHTML=
-   '<div class="eval-q-stat-card is-total"><span>Total Evaluasi</span><strong>'+s.totalForms+'</strong><small>Semua status</small></div>'+
-   '<div class="eval-q-stat-card"><span>Aktif</span><strong>'+s.activeForms+'</strong><small>Sedang berjalan</small></div>'+
-   '<div class="eval-q-stat-card is-belum"><span>Evaluasi Wajib</span><strong>'+s.mandatoryForms+'</strong><small>Aktif &amp; mengunci</small></div>'+
-   '<div class="eval-q-stat-card"><span>Staf Target</span><strong>'+s.uniqueTargetStaff+'</strong><small>Staf unik</small></div>'+
-   '<div class="eval-q-stat-card is-belum"><span>Belum</span><strong>'+s.notStartedAssignments+'</strong><small>Penugasan aktif</small></div>'+
-   '<div class="eval-q-stat-card is-proses"><span>Proses</span><strong>'+s.inProgressAssignments+'</strong><small>Draft aktif</small></div>'+
-   '<div class="eval-q-stat-card is-selesai"><span>Selesai</span><strong>'+s.completedAssignments+'</strong><small>Terkirim aktif</small></div>'+
-   '<p class="eval-q-top-note">Staf Target dihitung unik tanpa duplikasi lintas evaluasi. Angka Belum, Proses, dan Selesai adalah total penugasan pada evaluasi yang berstatus Aktif.</p>';
  }
 
  window.renderHrdEvaluations=function(){

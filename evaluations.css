@@ -167,13 +167,28 @@
  .eval-q-bar-list{min-width:100%}
 }
 
-/* HRD Mandatory Controls & Specific Staff Picker */
-.eval-q-mandatory-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.eval-q-mandatory-opt{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:8px 12px;border:1px solid #d5dce6;border-radius:11px;background:#fff;cursor:pointer;font-size:13px;font-weight:700;color:#334155}
-.eval-q-mandatory-opt input{accent-color:#b80710;cursor:pointer}
-.eval-q-mandatory-opt:has(input:checked){border-color:#0f172a;background:#f1f5f9;color:#0f172a}
-.eval-q-mandatory-opt.is-mandatory:has(input:checked){border-color:#b80710;background:#fef2f2;color:#b80710}
-.eval-q-mandatory-hint{margin:6px 0 0;font-size:11.5px;color:#64748b;line-height:1.45}
+/* HRD Mandatory Selectable Option Cards, Equal Rows & Specific Staff Picker */
+.eval-q-grid-equal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.eval-q-mandatory-section{display:grid;gap:10px;padding:16px;border:1px solid #e2e8f0;border-radius:14px;background:#f8fafc}
+.eval-q-mandatory-head{display:grid;gap:3px}
+.eval-q-mandatory-title{font-size:13.5px;font-weight:800;color:#0f172a;margin:0}
+.eval-q-mandatory-sub{margin:0;font-size:12px;color:#64748b;line-height:1.45}
+.eval-q-mandatory-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.eval-q-opt-card{position:relative;display:flex;flex-direction:column;gap:8px;min-height:112px;padding:14px 16px 14px 44px;border:1.5px solid #d5dce6;border-radius:13px;background:#fff;cursor:pointer;transition:border-color .18s ease,background-color .18s ease,box-shadow .18s ease}
+.eval-q-opt-card:hover{border-color:#94a3b8;box-shadow:0 4px 14px rgba(15,23,42,.05)}
+.eval-q-opt-card input[type="radio"]{position:absolute;top:17px;left:16px;width:17px;height:17px;margin:0;accent-color:#b80710;cursor:pointer}
+.eval-q-opt-card-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.eval-q-opt-card-icon{width:24px;height:24px;flex:0 0 24px;border-radius:8px;background:#f1f5f9;color:#475569;display:inline-grid;place-items:center;font-size:12.5px;transition:background-color .18s ease,color .18s ease}
+.eval-q-opt-card-heading{font-size:14px;font-weight:800;color:#0f172a;line-height:1.25}
+.eval-q-opt-badge{margin-left:auto;display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;background:#f1f5f9;color:#64748b;transition:background-color .18s ease,color .18s ease}
+.eval-q-opt-card-desc{margin:0;font-size:12.5px;color:#475569;line-height:1.5;flex:1}
+.eval-q-opt-card:has(input:checked){border-color:#b80710;background:#fff6f6;box-shadow:0 4px 16px rgba(184,7,16,.08)}
+.eval-q-opt-card:has(input:checked) .eval-q-opt-card-icon{background:#fee2e2;color:#b80710}
+.eval-q-opt-card.is-optional-card:has(input:checked) .eval-q-opt-badge.is-open{background:#e8f7ee;color:#156d3b}
+.eval-q-opt-card.is-mandatory-card:has(input:checked) .eval-q-opt-badge.is-locked{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+.eval-q-schedule-section{display:grid;gap:6px}
+.eval-q-schedule-hint{font-size:11.5px;color:#64748b;line-height:1.4}
+.eval-q-schedule-section input[type="date"]{min-height:44px;width:100%}
 .eval-q-specific-wrap{border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#f8fafc;display:grid;gap:10px}
 .eval-q-specific-wrap.hidden{display:none!important}
 .eval-q-specific-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;font-weight:800;color:#1e293b}
@@ -236,16 +251,7 @@ body.nev-mandatory-locked .btn-logout{pointer-events:auto!important;opacity:1!im
 .eval-q-staf-lock-note{display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:11px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12.5px;line-height:1.45}
 .eval-q-staf-lock-note i{margin-top:2px;flex:0 0 auto}
 
-/* HRD Top 7-Card Summary, Multi-Div, Chips, Draft/Exempt Badges & Publish Confirm */
-.eval-q-top-summary{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
-.eval-q-top-summary .eval-q-stat-card{padding:13px 12px}
-.eval-q-top-summary .eval-q-stat-card span{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.eval-q-top-summary .eval-q-stat-card strong{font-size:22px}
-.eval-q-top-note{grid-column:1/-1;font-size:11.5px;color:#64748b;margin:-2px 0 2px}
-.eval-q-dates-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;align-items:end}
-@media(max-width:1100px){
- .eval-q-top-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
-}
+/* HRD Multi-Div, Chips, Draft/Exempt Badges & Publish Confirm */
 .eval-q-multi-div{display:flex;flex-wrap:wrap;gap:8px}
 .eval-q-multi-div label{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;border:1px solid #d5dce6;background:#fff;font-size:12.5px;font-weight:700;color:#334155;cursor:pointer}
 .eval-q-multi-div label:has(input:checked){border-color:#b80710;background:#fef2f2;color:#b80710}
@@ -269,8 +275,9 @@ body.nev-mandatory-locked .btn-logout{pointer-events:auto!important;opacity:1!im
  .eval-q-filter-bar-multi{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:720px){
- .eval-q-top-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
- .eval-q-dates-grid,.eval-q-filter-bar-multi,.eval-q-confirm-actions{grid-template-columns:minmax(0,1fr)}
+ .eval-q-grid-equal,.eval-q-mandatory-cards,.eval-q-filter-bar-multi,.eval-q-confirm-actions{grid-template-columns:minmax(0,1fr)}
+ .eval-q-opt-card{min-height:0}
+ .eval-q-opt-badge{margin-left:0}
  .eval-q-footer-btns{flex-direction:column}
  .eval-q-footer-btns .btn{width:100%;min-width:0}
 }
