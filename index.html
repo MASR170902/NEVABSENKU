@@ -1424,7 +1424,7 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 <link rel="stylesheet" href="staff-evaluation.css?v=1" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="complaints.css?v=4" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="achievements.css?v=3" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="evaluations.css?v=3" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="evaluations.css?v=4" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="documents.css?v=1" media="print" data-nev-async-css="1">
 <script>
 document.querySelectorAll("link[data-nev-async-css]").forEach(function(link){
@@ -4440,9 +4440,13 @@ APP
 
             <section id="page-hrd-evaluations" class="page">
                 <div class="evaluations-page">
-                    <section class="section-card">
+                    <section id="hrdEvalBuilderSection" class="section-card">
                         <div class="section-header">
-                            <div><h3><i class="fa-solid fa-clipboard-list"></i> Buat Kuesioner Evaluasi</h3><p>Buat form evaluasi kapan saja agar diisi oleh staf.</p></div>
+                            <div>
+                                <h3 id="hrdEvalBuilderTitle"><i class="fa-solid fa-clipboard-list"></i> Buat Kuesioner Evaluasi</h3>
+                                <p id="hrdEvalBuilderSubtitle">Susun pertanyaan evaluasi secara vertikal agar mudah diisi oleh staf.</p>
+                            </div>
+                            <button type="button" id="hrdEvalCancelEditBtn" class="btn btn-outline hidden" onclick="cancelEditHrdEvaluation()"><i class="fa-solid fa-xmark"></i> Batal Edit</button>
                         </div>
                         <form id="hrdEvalCreateForm" class="eval-q-form" onsubmit="submitHrdEvaluationForm(event)">
                             <div class="eval-q-grid-2">
@@ -4455,15 +4459,22 @@ APP
                                 <button type="button" class="btn btn-secondary" onclick="addHrdEvalQuestion()"><i class="fa-solid fa-plus"></i> Tambah Pertanyaan</button>
                             </div>
                             <div id="hrdEvalQuestionList" class="eval-q-builder-list"></div>
-                            <button id="hrdEvalSubmitBtn" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Publikasikan Evaluasi</button>
+                            <div class="eval-q-form-footer">
+                                <button id="hrdEvalSubmitBtn" class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-paper-plane"></i> Publikasikan Evaluasi</button>
+                            </div>
                         </form>
                     </section>
-                    <section class="section-card">
+
+                    <section id="hrdEvalOverviewSection" class="section-card">
                         <div class="section-header">
-                            <div><h3>Daftar Evaluasi &amp; Jawaban Staf</h3><p>Simpan hasil ke Excel/CSV atau hapus evaluasi agar database tetap lega.</p></div>
-                            <button type="button" class="btn btn-secondary" onclick="loadHrdEvaluations()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
+                            <div><h3>Daftar Evaluasi</h3><p>Seluruh evaluasi aktif maupun ditutup. Pilih salah satu evaluasi untuk melihat detail hasil dan progres staf.</p></div>
+                            <button type="button" class="btn btn-secondary" onclick="loadHrdEvaluations()"><i class="fa-solid fa-rotate"></i> Muat Ulang</button>
                         </div>
                         <div class="eval-q-filter-bar">
+                            <div class="complaint-filter">
+                                <label for="hrdEvalSearch">Cari</label>
+                                <input id="hrdEvalSearch" type="search" class="form-control eval-q-search-input" placeholder="Cari judul evaluasi…" oninput="renderHrdEvaluations()">
+                            </div>
                             <div class="complaint-filter">
                                 <label for="hrdEvalStatusFilter">Filter status</label>
                                 <select id="hrdEvalStatusFilter" class="form-control" onchange="renderHrdEvaluations()">
@@ -4473,7 +4484,15 @@ APP
                                 </select>
                             </div>
                         </div>
-                        <div id="hrdEvalFormList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat daftar evaluasi…</div></div>
+                        <div id="hrdEvalFormList" class="eval-q-list-grid" aria-live="polite"><div class="complaint-empty">Memuat daftar evaluasi…</div></div>
+                    </section>
+
+                    <section id="hrdEvalDetailSection" class="eval-q-detail-wrap hidden" aria-live="polite">
+                        <div id="hrdEvalDetailContainer"></div>
+                    </section>
+
+                    <section id="hrdEvalReviewSection" class="eval-q-detail-wrap hidden" aria-live="polite">
+                        <div id="hrdEvalReviewContainer"></div>
                     </section>
                 </div>
             </section>
@@ -9356,7 +9375,7 @@ function consumePendingAttendance(){
 <script defer src="complaints.js?v=6"></script>
 <script defer src="aspirations.js?v=5"></script>
 <script defer src="achievements.js?v=5"></script>
-<script defer src="evaluations.js?v=3"></script>
+<script defer src="evaluations.js?v=4"></script>
 
 </body>
 </html>

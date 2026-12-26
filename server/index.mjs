@@ -1406,7 +1406,7 @@ function validateEvaluationFormInput(data) {
   return { title, description, targetDivision, questions };
 }
 
-function validateEvaluationAnswers(form, rawAnswers) {
+function validateEvaluationAnswers(form, rawAnswers, { allowPartial = false } = {}) {
   const answerMap = new Map();
   if (Array.isArray(rawAnswers)) {
     for (const item of rawAnswers) {
@@ -1424,7 +1424,7 @@ function validateEvaluationAnswers(form, rawAnswers) {
     const rawValue = answerMap.get(question.id);
     const empty = rawValue === undefined || rawValue === null || String(rawValue).trim() === "";
     if (empty) {
-      if (question.required !== false) throw apiError(`Pertanyaan wajib belum diisi: ${question.label}`);
+      if (!allowPartial && question.required !== false) throw apiError(`Pertanyaan wajib belum diisi: ${question.label}`);
       return { questionId: question.id, label: question.label, type: question.type, value: question.type === "scale" ? null : "" };
     }
     if (question.type === "scale") {
@@ -1447,21 +1447,47 @@ function validateEvaluationAnswers(form, rawAnswers) {
   });
 }
 
+function normalizeEvaluationResponse(item) {
+  if (!item || typeof item !== "object") return item;
+  const submissionStatus = item.status === "draft" ? "draft" : "submitted";
+  return {
+    ...item,
+    status: submissionStatus,
+    submissionStatus,
+    startedAt: item.startedAt || (submissionStatus === "draft" ? item.updatedAt || null : null),
+    updatedAt: item.updatedAt || item.submittedAt || item.startedAt || null,
+    submittedAt: submissionStatus === "draft" ? null : (item.submittedAt || null)
+  };
+}
+
 async function getEvaluationForms(actor) {
   if (!["HRD", "STAF"].includes(actor.role)) throw apiError("Akses evaluasi ditolak.", 403);
-  const [forms, responses] = await Promise.all([
+  const [forms, rawResponses] = await Promise.all([
     getRows("evaluationForms"),
     getRows("evaluationResponses")
   ]);
+  const responses = rawResponses.map(normalizeEvaluationResponse);
   const sortedForms = forms.slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
   if (actor.role === "HRD") {
     const staff = (await getUsers()).filter(u => u.role === "STAF").map(safeUser);
     const enriched = sortedForms.map(form => {
       const formResponses = responses
         .filter(item => item.formId === form.id)
-        .sort((a, b) => String(b.submittedAt || "").localeCompare(String(a.submittedAt || "")));
+        .sort((a, b) => String(b.updatedAt || b.submittedAt || "").localeCompare(String(a.updatedAt || a.submittedAt || "")));
       const targetStaff = staff.filter(u => !form.targetDivision || form.targetDivision === "ALL" || u.division === form.targetDivision);
-      return { ...form, responses: formResponses, responseCount: formResponses.length, targetCount: targetStaff.length };
+      const targetIds = new Set(targetStaff.map(u => u.id));
+      const completedCount = formResponses.filter(r => targetIds.has(r.staffId) && r.submissionStatus === "submitted").length;
+      const inProgressCount = formResponses.filter(r => targetIds.has(r.staffId) && r.submissionStatus === "draft").length;
+      const notStartedCount = Math.max(0, targetStaff.length - completedCount - inProgressCount);
+      return {
+        ...form,
+        responses: formResponses,
+        responseCount: formResponses.filter(r => r.submissionStatus === "submitted").length,
+        completedCount,
+        inProgressCount,
+        notStartedCount,
+        targetCount: targetStaff.length
+      };
     });
     return { ok: true, forms: enriched, staff };
   }
@@ -1492,6 +1518,25 @@ async function createEvaluationForm(actor, data) {
   await insertRecord("evaluationForms", record);
   await audit(actor, "evaluation_form.create", "evaluation_form", record.id, `Evaluasi dibuat: ${record.title}.`);
   return { ok: true, form: record };
+}
+
+async function updateEvaluationForm(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat mengubah evaluasi.", 403);
+  const id = String(data?.formId || "");
+  const form = await getRecord("evaluationForms", id);
+  if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  const validated = validateEvaluationFormInput(data);
+  const updated = {
+    ...form,
+    title: validated.title,
+    description: validated.description,
+    targetDivision: validated.targetDivision,
+    questions: validated.questions,
+    updatedAt: new Date().toISOString()
+  };
+  await upsertRecord("evaluationForms", updated);
+  await audit(actor, "evaluation_form.update", "evaluation_form", id, `Evaluasi diperbarui: ${updated.title}.`);
+  return { ok: true, form: updated };
 }
 
 async function updateEvaluationFormStatus(actor, data) {
@@ -1529,6 +1574,57 @@ async function deleteEvaluationForm(actor, data) {
   return { ok: true };
 }
 
+async function saveEvaluationDraft(actor, data) {
+  if (actor.role !== "STAF") throw apiError("Hanya STAF yang dapat menyimpan draft evaluasi.", 403);
+  const formId = String(data?.formId || "");
+  const form = await getRecord("evaluationForms", formId);
+  if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  if (form.status !== "active") throw apiError("Evaluasi sudah ditutup oleh HRD.", 400);
+  if (form.targetDivision && form.targetDivision !== "ALL" && form.targetDivision !== actor.division) {
+    throw apiError("Evaluasi ini tidak ditujukan untuk divisi Anda.", 403);
+  }
+  const answers = validateEvaluationAnswers(form, data?.answers, { allowPartial: true });
+  const now = new Date().toISOString();
+  const [existingRows] = await pool.execute("SELECT id, payload FROM evaluation_responses WHERE form_id = ? AND staff_id = ?", [form.id, actor.id]);
+  if (existingRows[0]) {
+    const existing = existingRows[0].payload ? parseJson(existingRows[0].payload) : await getRecord("evaluationResponses", existingRows[0].id);
+    if (!existing || existing.status !== "draft") {
+      throw apiError("Anda sudah menyelesaikan evaluasi ini.", 409);
+    }
+    const updated = {
+      ...existing,
+      staffName: actor.name,
+      staffUsername: actor.username,
+      division: actor.division,
+      answers,
+      status: "draft",
+      startedAt: existing.startedAt || existing.updatedAt || now,
+      updatedAt: now,
+      submittedAt: null
+    };
+    await upsertRecord("evaluationResponses", updated);
+    await audit(actor, "evaluation_response.draft", "evaluation_response", updated.id, `STAF menyimpan draft evaluasi: ${form.title}.`);
+    return { ok: true, response: normalizeEvaluationResponse(updated) };
+  }
+  const record = {
+    id: makeId("EVR"),
+    requestId: null,
+    formId: form.id,
+    staffId: actor.id,
+    staffName: actor.name,
+    staffUsername: actor.username,
+    division: actor.division,
+    answers,
+    status: "draft",
+    startedAt: now,
+    updatedAt: now,
+    submittedAt: null
+  };
+  await upsertRecord("evaluationResponses", record);
+  await audit(actor, "evaluation_response.draft", "evaluation_response", record.id, `STAF mulai mengisi evaluasi: ${form.title}.`);
+  return { ok: true, response: normalizeEvaluationResponse(record) };
+}
+
 async function submitEvaluationResponse(actor, data) {
   if (actor.role !== "STAF") throw apiError("Hanya STAF yang dapat mengisi kuesioner evaluasi.", 403);
   const requestId = String(data?.requestId || makeId("REQ"));
@@ -1545,10 +1641,31 @@ async function submitEvaluationResponse(actor, data) {
   const [existingReq] = await pool.execute("SELECT payload, staff_id FROM evaluation_responses WHERE request_id = ?", [requestId]);
   if (existingReq[0]) {
     if (existingReq[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
-    return { ok: true, response: parseJson(existingReq[0].payload), duplicate: true };
+    return { ok: true, response: normalizeEvaluationResponse(parseJson(existingReq[0].payload)), duplicate: true };
   }
-  const [existingStaff] = await pool.execute("SELECT id FROM evaluation_responses WHERE form_id = ? AND staff_id = ?", [form.id, actor.id]);
-  if (existingStaff[0]) throw apiError("Anda sudah mengisi evaluasi ini.", 409);
+  const now = new Date().toISOString();
+  const [existingStaff] = await pool.execute("SELECT id, payload FROM evaluation_responses WHERE form_id = ? AND staff_id = ?", [form.id, actor.id]);
+  if (existingStaff[0]) {
+    const existing = existingStaff[0].payload ? parseJson(existingStaff[0].payload) : await getRecord("evaluationResponses", existingStaff[0].id);
+    if (existing && existing.status === "draft") {
+      const upgraded = {
+        ...existing,
+        requestId,
+        staffName: actor.name,
+        staffUsername: actor.username,
+        division: actor.division,
+        answers,
+        status: "submitted",
+        startedAt: existing.startedAt || existing.updatedAt || now,
+        updatedAt: now,
+        submittedAt: now
+      };
+      await upsertRecord("evaluationResponses", upgraded);
+      await audit(actor, "evaluation_response.submit", "evaluation_response", upgraded.id, `STAF mengirim evaluasi: ${form.title}.`);
+      return { ok: true, response: normalizeEvaluationResponse(upgraded) };
+    }
+    throw apiError("Anda sudah mengisi evaluasi ini.", 409);
+  }
 
   const record = {
     id: makeId("EVR"),
@@ -1559,7 +1676,10 @@ async function submitEvaluationResponse(actor, data) {
     staffUsername: actor.username,
     division: actor.division,
     answers,
-    submittedAt: new Date().toISOString()
+    status: "submitted",
+    startedAt: now,
+    updatedAt: now,
+    submittedAt: now
   };
   try {
     await insertRecord("evaluationResponses", record);
@@ -1568,12 +1688,12 @@ async function submitEvaluationResponse(actor, data) {
     const [dups] = await pool.execute("SELECT payload, staff_id FROM evaluation_responses WHERE request_id = ?", [requestId]);
     if (dups[0]) {
       if (dups[0].staff_id !== actor.id) throw apiError("ID permintaan sudah digunakan.", 409);
-      return { ok: true, response: parseJson(dups[0].payload), duplicate: true };
+      return { ok: true, response: normalizeEvaluationResponse(parseJson(dups[0].payload)), duplicate: true };
     }
     throw apiError("Anda sudah mengisi evaluasi ini.", 409);
   }
   await audit(actor, "evaluation_response.submit", "evaluation_response", record.id, `STAF mengisi evaluasi: ${form.title}.`);
-  return { ok: true, response: record };
+  return { ok: true, response: normalizeEvaluationResponse(record) };
 }
 
 async function deleteEvaluationResponse(actor, data) {
@@ -2033,8 +2153,10 @@ async function handleAction(body) {
   if (action === "deleteAchievement") return deleteStaffFeedback(actor, data, "achievements", "Pencapaian", "achievement.delete");
   if (action === "getEvaluationForms") return getEvaluationForms(actor);
   if (action === "createEvaluationForm") return createEvaluationForm(actor, data);
+  if (action === "updateEvaluationForm") return updateEvaluationForm(actor, data);
   if (action === "updateEvaluationFormStatus") return updateEvaluationFormStatus(actor, data);
   if (action === "deleteEvaluationForm") return deleteEvaluationForm(actor, data);
+  if (action === "saveEvaluationDraft") return saveEvaluationDraft(actor, data);
   if (action === "submitEvaluationResponse") return submitEvaluationResponse(actor, data);
   if (action === "deleteEvaluationResponse") return deleteEvaluationResponse(actor, data);
   if (action === "getEvaluations") {

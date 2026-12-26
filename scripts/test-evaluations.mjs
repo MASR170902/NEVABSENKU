@@ -93,9 +93,10 @@ function createMockPool(rootState) {
       const match = [...state.evaluation_responses.values()].find(r => r.request_id === params[0]);
       return [match ? [{ payload: match.payload, staff_id: match.staff_id }] : [], []];
     }
-    if (q.startsWith("SELECT id FROM evaluation_responses WHERE form_id = ? AND staff_id =")) {
+    if (q.startsWith("SELECT id, payload FROM evaluation_responses WHERE form_id = ? AND staff_id =") ||
+        q.startsWith("SELECT id FROM evaluation_responses WHERE form_id = ? AND staff_id =")) {
       const match = [...state.evaluation_responses.values()].find(r => r.form_id === params[0] && r.staff_id === params[1]);
-      return [match ? [{ id: match.id }] : [], []];
+      return [match ? [{ id: match.id, payload: match.payload }] : [], []];
     }
     if (q.startsWith("DELETE FROM evaluation_responses WHERE form_id =")) {
       for (const [k, v] of state.evaluation_responses.entries()) {
@@ -395,34 +396,78 @@ try {
   /* =========================================================
      5. HRD STATUS TOGGLE, VIEW RESPONSES & CLEANUP DELETION
   ========================================================= */
-  // HRD closes form -> Cyber STAF cannot submit while closed
+  // HRD updates form while preserving question IDs
+  const editRes = await callApi("updateEvaluationForm", TOKENS.hrd, {
+    formId: formAll.id,
+    title: "Evaluasi Akhir Semester (Revisi)",
+    description: "Deskripsi diperbarui.",
+    targetDivision: "ALL",
+    questions: formAll.questions
+  });
+  assert.equal(editRes.status, 200);
+  assert.equal(editRes.body.form.title, "Evaluasi Akhir Semester (Revisi)");
+  assert.equal((await callApi("updateEvaluationForm", TOKENS.stafNet, { formId: formAll.id, title: "Hack", targetDivision: "ALL", questions: formAll.questions })).status, 403);
+
+  // Cyber STAF saves a partial draft -> status Proses (inProgressCount = 1, completedCount = 1)
+  const draftCyb = await callApi("saveEvaluationDraft", TOKENS.stafCyber, {
+    formId: formAll.id,
+    answers: [{ questionId: "q-scale", value: 4 }]
+  });
+  assert.equal(draftCyb.status, 200);
+  assert.equal(draftCyb.body.response.status, "draft");
+  assert.ok(draftCyb.body.response.startedAt);
+  assert.equal(draftCyb.body.response.submittedAt, null);
+
+  const hrdDuringDraft = await callApi("getEvaluationForms", TOKENS.hrd);
+  const formDuringDraft = hrdDuringDraft.body.forms.find(f => f.id === formAll.id);
+  assert.equal(formDuringDraft.targetCount, 2);
+  assert.equal(formDuringDraft.completedCount, 1);
+  assert.equal(formDuringDraft.inProgressCount, 1);
+  assert.equal(formDuringDraft.notStartedCount, 0);
+  assert.equal(formDuringDraft.completedCount + formDuringDraft.inProgressCount + formDuringDraft.notStartedCount, formDuringDraft.targetCount);
+
+  // HRD closes form -> Cyber STAF cannot save draft or submit while closed
   assert.equal((await callApi("updateEvaluationFormStatus", TOKENS.hrd, { formId: formAll.id, status: "closed" })).status, 200);
+  assert.equal((await callApi("saveEvaluationDraft", TOKENS.stafCyber, { formId: formAll.id, answers: [{ questionId: "q-scale", value: 3 }] })).status, 400);
   assert.equal((await callApi("submitEvaluationResponse", TOKENS.stafCyber, {
     requestId: "REQ-CLOSED-1", formId: formAll.id,
     answers: [{ questionId: "q-scale", value: 4 }, { questionId: "q-choice", value: "Bootcamp" }]
   })).status, 400);
 
-  // HRD reopens form -> Cyber STAF submits -> HRD sees both responses
+  // HRD reopens form -> Cyber STAF submits -> upgrades draft preserving startedAt & id!
   assert.equal((await callApi("updateEvaluationFormStatus", TOKENS.hrd, { formId: formAll.id, status: "active" })).status, 200);
   const subCyb = await callApi("submitEvaluationResponse", TOKENS.stafCyber, {
     requestId: "REQ-EVR-CYB-1", formId: formAll.id,
-    answers: [{ questionId: "q-scale", value: 4 }, { questionId: "q-choice", value: "Bootcamp" }, { questionId: "q-text", value: "" }]
+    answers: [{ questionId: "q-scale", value: 4 }, { questionId: "q-choice", value: "Bootcamp" }, { questionId: "q-text", value: "Saran esai panjang dari responden." }]
   });
   assert.equal(subCyb.status, 200);
+  assert.equal(subCyb.body.response.id, draftCyb.body.response.id, "Submitting must upgrade existing draft row");
+  assert.equal(subCyb.body.response.startedAt, draftCyb.body.response.startedAt, "Submitting must preserve original startedAt");
+  assert.equal(subCyb.body.response.status, "submitted");
+  assert.ok(subCyb.body.response.submittedAt);
+
+  // Cannot save draft after already submitted
+  assert.equal((await callApi("saveEvaluationDraft", TOKENS.stafCyber, { formId: formAll.id, answers: [{ questionId: "q-scale", value: 2 }] })).status, 409);
 
   const hrdView = await callApi("getEvaluationForms", TOKENS.hrd);
   assert.equal(hrdView.status, 200);
   const hrdFormAll = hrdView.body.forms.find(f => f.id === formAll.id);
   assert.equal(hrdFormAll.responses.length, 2, "HRD must view all staff responses across divisions");
   assert.equal(hrdFormAll.targetCount, 2);
+  assert.equal(hrdFormAll.completedCount, 2);
+  assert.equal(hrdFormAll.inProgressCount, 0);
+  assert.equal(hrdFormAll.notStartedCount, 0);
 
   // STAF cannot delete responses or forms
   assert.equal((await callApi("deleteEvaluationResponse", TOKENS.stafNet, { responseId: subCyb.body.response.id })).status, 403);
   assert.equal((await callApi("deleteEvaluationForm", TOKENS.stafNet, { formId: formAll.id })).status, 403);
 
-  // HRD deletes 1 individual response
+  // HRD deletes 1 individual response -> counts recomputed (completed: 1, notStarted: 1)
   assert.equal((await callApi("deleteEvaluationResponse", TOKENS.hrd, { responseId: subCyb.body.response.id })).status, 200);
   assert.equal(await activeDb.getResponseCountForForm(formAll.id), 1);
+  const hrdAfterOneDel = (await callApi("getEvaluationForms", TOKENS.hrd)).body.forms.find(f => f.id === formAll.id);
+  assert.equal(hrdAfterOneDel.completedCount, 1);
+  assert.equal(hrdAfterOneDel.notStartedCount, 1);
 
   // HRD deletes entire evaluation form -> form + remaining responses cleaned up, formNet preserved
   assert.equal((await callApi("deleteEvaluationForm", TOKENS.hrd, { formId: formAll.id })).status, 200);
@@ -433,10 +478,10 @@ try {
   assert.equal(hrdAfterDel.body.forms[0].id, formNet.id, "Unrelated evaluation form must stay intact");
 
   const logs = await activeDb.getAuditLogs();
-  for (const expectedAction of ["evaluation_form.create", "evaluation_form.status", "evaluation_response.submit", "evaluation_response.delete", "evaluation_form.delete"]) {
+  for (const expectedAction of ["evaluation_form.create", "evaluation_form.update", "evaluation_form.status", "evaluation_response.draft", "evaluation_response.submit", "evaluation_response.delete", "evaluation_form.delete"]) {
     assert.ok(logs.some(l => l.action === expectedAction), `Audit log must record ${expectedAction}`);
   }
-  console.log("PASS [HRD Review & Delete Cleanup]: close/reopen, response listing, single delete, cascade form delete, and audit logs verified.");
+  console.log("PASS [HRD Edit, Draft->Submit, Counts & Cleanup]: edit, draft tracking, upgrade, close/reopen, response counts, cascade delete, and audit logs verified.");
 } finally {
   server.close();
   if (mariadbPool) await mariadbPool.end();
