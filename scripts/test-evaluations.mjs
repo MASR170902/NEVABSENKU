@@ -646,6 +646,109 @@ try {
   assert.equal((await callApi("deleteEvaluationForm", TOKENS.hrd, { formId: mandSoon.id })).status, 200);
   assert.equal((await callApi("deleteEvaluationForm", TOKENS.hrd, { formId: mandLater.id })).status, 200);
   console.log("PASS [Mandatory Evaluations & Lock]: SELECTED targets, dueDate priority, login all:null, 403 guard, draft lock, auto-unlock on submit/close/optional verified.");
+
+  /* =========================================================
+     7. DRAFT, MULTI-DIV, DATE VALIDATION, SNAPSHOT, EXEMPT,
+        EXPIRED AUTO-RELEASE, DUPLICATE & HRD SUMMARY
+  ========================================================= */
+  // Invalid date range: dueDate < startDate must fail
+  assert.equal((await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Rentang Tanggal Terbalik",
+    startDate: "2026-12-30",
+    dueDate: "2026-12-20",
+    questions: [{ id: "q-d1", label: "Validasi tanggal?", type: "scale", required: true }]
+  })).status, 400);
+
+  // DIVISIONS target requires non-empty array
+  assert.equal((await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Multi Div Kosong",
+    targetDivision: "DIVISIONS",
+    targetDivisions: [],
+    questions: [{ id: "q-d2", label: "Validasi divisi?", type: "scale", required: true }]
+  })).status, 400);
+
+  // Save as DRAFT -> NOT visible to STAF & does NOT lock STAF even if mandatory=true
+  const draftFormRes = await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Evaluasi Draf Wajib",
+    instructions: "Jawab sejujurnya.",
+    targetDivision: "DIVISIONS",
+    targetDivisions: ["Networking", "Cyber"],
+    mandatory: true,
+    status: "draft",
+    startDate: "2026-12-26",
+    dueDate: "2026-12-31",
+    questions: [{ id: "q-dr1", label: "Kualitas bimbingan?", type: "scale", required: true }]
+  });
+  assert.equal(draftFormRes.status, 200);
+  const draftForm = draftFormRes.body.form;
+  assert.equal(draftForm.status, "draft");
+  assert.equal(draftForm.targetSnapshotUserIds, null, "Draft must not snapshot targets yet");
+  assert.equal((await callApi("getPendingMandatoryEvaluations", TOKENS.stafNet)).body.mandatoryEvaluations.length, 0);
+  assert.equal((await callApi("getEvaluationForms", TOKENS.stafNet)).body.forms.some(f => f.id === draftForm.id), false, "Draft must be hidden from STAF");
+
+  // Publish draft -> sets publishedAt & targetSnapshotUserIds & locks BOTH targeted divisions
+  const pubRes = await callApi("updateEvaluationFormStatus", TOKENS.hrd, { formId: draftForm.id, status: "active" });
+  assert.equal(pubRes.status, 200);
+  assert.ok(pubRes.body.form.publishedAt);
+  assert.deepEqual(pubRes.body.form.targetSnapshotUserIds.sort(), [stafCyber.id, stafNet.id].sort());
+  assert.equal((await callApi("getPendingMandatoryEvaluations", TOKENS.stafNet)).body.mandatoryEvaluations.length, 1);
+  assert.equal((await callApi("getPendingMandatoryEvaluations", TOKENS.stafCyber)).body.mandatoryEvaluations.length, 1);
+
+  // HRD exempts stafNet -> stafNet unlocked immediately, stafCyber stays locked!
+  assert.equal((await callApi("exemptEvaluationStaff", TOKENS.stafNet, { formId: draftForm.id, staffId: stafNet.id, exempted: true })).status, 403, "STAF must not exempt self");
+  const exRes = await callApi("exemptEvaluationStaff", TOKENS.hrd, { formId: draftForm.id, staffId: stafNet.id, exempted: true });
+  assert.equal(exRes.status, 200);
+  assert.equal((await callApi("getPendingMandatoryEvaluations", TOKENS.stafNet)).body.mandatoryEvaluations.length, 0, "Exempted STAF must be unlocked");
+  assert.equal((await callApi("getPendingMandatoryEvaluations", TOKENS.stafCyber)).body.mandatoryEvaluations.length, 1, "Non-exempted STAF stays locked");
+
+  // HRD unexempts stafNet -> re-locked!
+  assert.equal((await callApi("exemptEvaluationStaff", TOKENS.hrd, { formId: draftForm.id, staffId: stafNet.id, exempted: false })).status, 200);
+  assert.equal((await callApi("getPendingMandatoryEvaluations", TOKENS.stafNet)).body.mandatoryEvaluations.length, 1);
+
+  // Duplicate form creates a new DRAFT with fresh question IDs & zero responses
+  assert.equal((await callApi("duplicateEvaluationForm", TOKENS.stafNet, { formId: draftForm.id })).status, 403, "STAF must not duplicate forms");
+  const dupRes = await callApi("duplicateEvaluationForm", TOKENS.hrd, { formId: draftForm.id });
+  assert.equal(dupRes.status, 200);
+  assert.equal(dupRes.body.form.status, "draft");
+  assert.notEqual(dupRes.body.form.id, draftForm.id);
+  assert.match(dupRes.body.form.title, /\(Salinan\)$/);
+  assert.notEqual(dupRes.body.form.questions[0].id, draftForm.questions[0].id);
+
+  // Top summary counts unique target staff without double-counting
+  const hrdSumRes = await callApi("getEvaluationForms", TOKENS.hrd);
+  assert.equal(hrdSumRes.status, 200);
+  assert.equal(hrdSumRes.body.summary.uniqueTargetStaff, 2, "Unique target staff must not double-count across evaluations");
+  assert.equal(hrdSumRes.body.summary.draftForms, 1);
+
+  // Expired mandatory evaluation MUST NOT trap STAF locked
+  const expiredRes = await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Evaluasi Lewat Tenggat",
+    targetDivision: "ALL",
+    mandatory: true,
+    startDate: "2020-01-01",
+    dueDate: "2020-01-10",
+    questions: [{ id: "q-exp", label: "Sudah lewat?", type: "scale", required: true }]
+  });
+  assert.equal(expiredRes.status, 200);
+  const expId = expiredRes.body.form.id;
+  assert.equal((await callApi("saveEvaluationDraft", TOKENS.stafNet, { formId: expId, answers: [{ questionId: "q-exp", value: 3 }] })).status, 400);
+  // Only draftForm remains pending (expiredRes does NOT lock!)
+  assert.deepEqual(
+    (await callApi("getPendingMandatoryEvaluations", TOKENS.stafNet)).body.mandatoryEvaluations.map(p => p.id),
+    [draftForm.id]
+  );
+
+  // Verify new audit log actions recorded
+  const allLogs = await activeDb.getAuditLogs();
+  for (const act of ["evaluation_form.draft", "evaluation_form.publish", "evaluation_form.duplicate", "evaluation_staff.exempt", "evaluation_staff.unexempt"]) {
+    assert.ok(allLogs.some(l => l.action === act), `Audit log must record ${act}`);
+  }
+
+  // Cleanup
+  for (const fid of [draftForm.id, dupRes.body.form.id, expId]) {
+    assert.equal((await callApi("deleteEvaluationForm", TOKENS.hrd, { formId: fid })).status, 200);
+  }
+  console.log("PASS [Draft/Publish, Multi-Div, Snapshot, Exempt, Expired, Duplicate & Summary]: all HRD backend lifecycle cases verified.");
 } finally {
   server.close();
   if (mariadbPool) await mariadbPool.end();

@@ -22,7 +22,7 @@ const ASPIRATION_CATEGORIES = ["Lingkungan Kerja", "Program/Kegiatan", "Fasilita
 const ACHIEVEMENT_CATEGORIES = ["Akademik", "Organisasi", "Kepanitiaan", "Kompetisi", "Sertifikasi", "Proyek/Karya", "Lainnya"];
 const ACHIEVEMENT_LEVELS = ["Internal NEV", "Kampus", "Regional", "Nasional", "Internasional"];
 const EVALUATION_QUESTION_TYPES = ["scale", "choice", "text"];
-const EVALUATION_FORM_STATUSES = ["active", "closed"];
+const EVALUATION_FORM_STATUSES = ["draft", "active", "closed"];
 
 const ENTITY_TABLES = Object.freeze({
   sessions: "sessions",
@@ -1371,12 +1371,44 @@ async function deleteStaffFeedback(actor, data, entity, label, action) {
   return { ok: true };
 }
 
-function isStaffTargetedByForm(staffUser, form) {
+function todayJakartaDate() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+}
+
+function isEvaluationExpired(form) {
+  return Boolean(form?.dueDate && String(form.dueDate) < todayJakartaDate());
+}
+
+function isEvaluationNotStarted(form) {
+  return Boolean(form?.startDate && String(form.startDate) > todayJakartaDate());
+}
+
+function isStaffExempted(staffId, form) {
+  return Boolean(staffId && Array.isArray(form?.exemptedUserIds) && form.exemptedUserIds.includes(staffId));
+}
+
+function matchesEvaluationTargetRule(staffUser, form) {
   if (!staffUser || staffUser.role !== "STAF") return false;
   if (form?.targetDivision === "SELECTED" && Array.isArray(form.targetUserIds)) {
     return form.targetUserIds.includes(staffUser.id);
   }
+  if (form?.targetDivision === "DIVISIONS" && Array.isArray(form.targetDivisions)) {
+    return form.targetDivisions.includes(staffUser.division);
+  }
   return !form?.targetDivision || form.targetDivision === "ALL" || form.targetDivision === staffUser.division;
+}
+
+function isStaffTargetedByForm(staffUser, form) {
+  if (!staffUser || staffUser.role !== "STAF") return false;
+  if (form?.status !== "draft" && Array.isArray(form?.targetSnapshotUserIds)) {
+    return form.targetSnapshotUserIds.includes(staffUser.id);
+  }
+  return matchesEvaluationTargetRule(staffUser, form);
+}
+
+async function computeTargetSnapshotIds(form) {
+  const staff = (await getUsers()).filter(u => u.role === "STAF");
+  return staff.filter(u => matchesEvaluationTargetRule(u, form)).map(u => u.id);
 }
 
 async function getPendingMandatoryEvaluationsForStaff(actor) {
@@ -1391,7 +1423,14 @@ async function getPendingMandatoryEvaluationsForStaff(actor) {
       .map(item => [item.formId, normalizeEvaluationResponse(item)])
   );
   const pending = forms
-    .filter(form => form.mandatory === true && form.status === "active" && isStaffTargetedByForm(actor, form))
+    .filter(form =>
+      form.mandatory === true &&
+      form.status === "active" &&
+      !isEvaluationExpired(form) &&
+      !isEvaluationNotStarted(form) &&
+      !isStaffExempted(actor.id, form) &&
+      isStaffTargetedByForm(actor, form)
+    )
     .filter(form => {
       const resp = myResponses.get(form.id);
       return !resp || resp.submissionStatus !== "submitted";
@@ -1410,6 +1449,8 @@ async function getPendingMandatoryEvaluationsForStaff(actor) {
         title: form.title,
         creatorName: form.creatorName || "HRD",
         createdAt: form.createdAt || null,
+        publishedAt: form.publishedAt || form.createdAt || null,
+        startDate: form.startDate || null,
         dueDate: form.dueDate || null,
         questionCount: questions.length,
         answeredCount,
@@ -1421,7 +1462,7 @@ async function getPendingMandatoryEvaluationsForStaff(actor) {
     const da = a.dueDate || "9999-12-31";
     const db = b.dueDate || "9999-12-31";
     if (da !== db) return da.localeCompare(db);
-    return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+    return String(a.publishedAt || a.createdAt || "").localeCompare(String(b.publishedAt || b.createdAt || ""));
   });
   return pending;
 }
@@ -1437,24 +1478,52 @@ const MANDATORY_EVAL_ALLOWED_STAF_ACTIONS = new Set([
 function validateEvaluationFormInput(data) {
   const title = String(data?.title || "").trim();
   const description = String(data?.description || "").trim().slice(0, 1000);
+  const instructions = String(data?.instructions || "").trim().slice(0, 1000);
   const rawDivision = String(data?.targetDivision || "ALL").trim();
-  const targetDivision = !rawDivision || rawDivision.toUpperCase() === "ALL" ? "ALL" : (rawDivision.toUpperCase() === "SELECTED" ? "SELECTED" : rawDivision);
+  const upperDiv = rawDivision.toUpperCase();
+  const targetDivision = !rawDivision || upperDiv === "ALL"
+    ? "ALL"
+    : upperDiv === "SELECTED"
+      ? "SELECTED"
+      : upperDiv === "DIVISIONS"
+        ? "DIVISIONS"
+        : rawDivision;
   const mandatory = data?.mandatory === true || data?.mandatory === "true";
+  const rawStartDate = data?.startDate === null || data?.startDate === undefined || String(data.startDate).trim() === ""
+    ? null
+    : asDate(String(data.startDate).trim());
+  if (data?.startDate && String(data.startDate).trim() !== "" && !rawStartDate) {
+    throw apiError("Format tanggal mulai evaluasi tidak valid.");
+  }
   const rawDueDate = data?.dueDate === null || data?.dueDate === undefined || String(data.dueDate).trim() === ""
     ? null
     : asDate(String(data.dueDate).trim());
   if (data?.dueDate && String(data.dueDate).trim() !== "" && !rawDueDate) {
     throw apiError("Format tenggat waktu evaluasi tidak valid.");
   }
+  if (rawStartDate && rawDueDate && rawDueDate < rawStartDate) {
+    throw apiError("Tenggat waktu tidak boleh lebih awal daripada tanggal mulai.");
+  }
+  const requestedStatus = data?.status ? String(data.status).trim() : null;
+  if (requestedStatus && !["draft", "active"].includes(requestedStatus)) {
+    throw apiError("Status pembuatan evaluasi tidak valid.");
+  }
   if (title.length < 3 || title.length > 160) {
     throw apiError("Judul evaluasi wajib diisi (3–160 karakter).");
   }
   let targetUserIds = [];
+  let targetDivisions = [];
   if (targetDivision === "SELECTED") {
     const rawIds = Array.isArray(data?.targetUserIds) ? data.targetUserIds : [];
     targetUserIds = [...new Set(rawIds.map(v => String(v || "").trim()).filter(isValidId))];
     if (!targetUserIds.length) {
       throw apiError("Pilih minimal satu staf target untuk evaluasi khusus.");
+    }
+  } else if (targetDivision === "DIVISIONS") {
+    const rawDivs = Array.isArray(data?.targetDivisions) ? data.targetDivisions : [];
+    targetDivisions = [...new Set(rawDivs.map(v => String(v || "").trim()).filter(d => /^[A-Za-z0-9 _.-]{1,40}$/.test(d)))];
+    if (!targetDivisions.length) {
+      throw apiError("Pilih minimal satu divisi target.");
     }
   } else if (targetDivision !== "ALL" && !/^[A-Za-z0-9 _.-]{1,40}$/.test(targetDivision)) {
     throw apiError("Target divisi evaluasi tidak valid.");
@@ -1486,7 +1555,10 @@ function validateEvaluationFormInput(data) {
     seenIds.add(id);
     return { id, label, type, required: raw.required !== false, options };
   });
-  return { title, description, targetDivision, targetUserIds, mandatory, dueDate: rawDueDate, questions };
+  return {
+    title, description, instructions, targetDivision, targetDivisions, targetUserIds,
+    mandatory, startDate: rawStartDate, dueDate: rawDueDate, status: requestedStatus, questions
+  };
 }
 
 function validateEvaluationAnswers(form, rawAnswers, { allowPartial = false } = {}) {
@@ -1553,38 +1625,107 @@ async function getEvaluationForms(actor) {
   const sortedForms = forms.slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
   if (actor.role === "HRD") {
     const staff = (await getUsers()).filter(u => u.role === "STAF").map(safeUser);
+    const staffById = new Map(staff.map(u => [u.id, u]));
+    const uniqueTargetStaff = new Set();
+    let totalAssignments = 0;
+    let completedAssignments = 0;
+    let inProgressAssignments = 0;
+    let notStartedAssignments = 0;
+    let exemptedAssignments = 0;
     const enriched = sortedForms.map(form => {
       const formResponses = responses
         .filter(item => item.formId === form.id)
         .sort((a, b) => String(b.updatedAt || b.submittedAt || "").localeCompare(String(a.updatedAt || a.submittedAt || "")));
+      const respByStaff = new Map(formResponses.map(r => [r.staffId, r]));
       const targetStaff = staff.filter(u => isStaffTargetedByForm(u, form));
-      const targetIds = new Set(targetStaff.map(u => u.id));
-      const completedCount = formResponses.filter(r => targetIds.has(r.staffId) && r.submissionStatus === "submitted").length;
-      const inProgressCount = formResponses.filter(r => targetIds.has(r.staffId) && r.submissionStatus === "draft").length;
-      const notStartedCount = Math.max(0, targetStaff.length - completedCount - inProgressCount);
+      const exemptedIds = Array.isArray(form.exemptedUserIds) ? form.exemptedUserIds : [];
+      const exemptedSet = new Set(exemptedIds);
+      let completedCount = 0;
+      let inProgressCount = 0;
+      let notStartedCount = 0;
+      let exemptedCount = 0;
+      for (const u of targetStaff) {
+        if (form.status !== "draft") uniqueTargetStaff.add(u.id);
+        const r = respByStaff.get(u.id);
+        if (exemptedSet.has(u.id)) {
+          exemptedCount++;
+        } else if (r && r.submissionStatus === "submitted") {
+          completedCount++;
+        } else if (r && r.submissionStatus === "draft") {
+          inProgressCount++;
+        } else {
+          notStartedCount++;
+        }
+      }
+      // Include previously-targeted staff who were exempted later (preserve history count)
+      for (const exId of exemptedIds) {
+        if (staffById.has(exId) && !targetStaff.some(u => u.id === exId)) {
+          exemptedCount++;
+        }
+      }
+      if (form.status === "active") {
+        totalAssignments += Math.max(0, targetStaff.length - targetStaff.filter(u => exemptedSet.has(u.id)).length);
+        completedAssignments += completedCount;
+        inProgressAssignments += inProgressCount;
+        notStartedAssignments += notStartedCount;
+        exemptedAssignments += exemptedCount;
+      }
       return {
         ...form,
+        instructions: form.instructions || "",
         mandatory: form.mandatory === true,
+        startDate: form.startDate || null,
         dueDate: form.dueDate || null,
+        publishedAt: form.publishedAt || (form.status === "draft" ? null : form.createdAt || null),
+        closedAt: form.closedAt || null,
+        expired: isEvaluationExpired(form),
+        notStarted: isEvaluationNotStarted(form),
+        targetDivisions: Array.isArray(form.targetDivisions) ? form.targetDivisions : [],
         targetUserIds: Array.isArray(form.targetUserIds) ? form.targetUserIds : [],
+        targetSnapshotUserIds: Array.isArray(form.targetSnapshotUserIds) ? form.targetSnapshotUserIds : null,
+        exemptedUserIds: exemptedIds,
         responses: formResponses,
         responseCount: formResponses.filter(r => r.submissionStatus === "submitted").length,
         completedCount,
         inProgressCount,
         notStartedCount,
+        exemptedCount,
         targetCount: targetStaff.length
       };
     });
-    return { ok: true, forms: enriched, staff };
+    const summary = {
+      totalForms: enriched.length,
+      draftForms: enriched.filter(f => f.status === "draft").length,
+      activeForms: enriched.filter(f => f.status === "active").length,
+      closedForms: enriched.filter(f => f.status === "closed").length,
+      mandatoryForms: enriched.filter(f => f.status === "active" && f.mandatory === true).length,
+      uniqueTargetStaff: uniqueTargetStaff.size,
+      totalAssignments,
+      completedAssignments,
+      inProgressAssignments,
+      notStartedAssignments,
+      exemptedAssignments
+    };
+    return { ok: true, forms: enriched, staff, summary };
   }
   const myByForm = new Map(responses.filter(item => item.staffId === actor.id).map(item => [item.formId, item]));
   const visible = sortedForms
-    .filter(form => isStaffTargetedByForm(actor, form))
+    .filter(form => form.status !== "draft")
+    .filter(form => isStaffTargetedByForm(actor, form) || myByForm.has(form.id))
     .map(form => ({
       ...form,
+      instructions: form.instructions || "",
       mandatory: form.mandatory === true,
+      startDate: form.startDate || null,
       dueDate: form.dueDate || null,
+      publishedAt: form.publishedAt || form.createdAt || null,
+      expired: isEvaluationExpired(form),
+      notStarted: isEvaluationNotStarted(form),
+      isExempted: isStaffExempted(actor.id, form),
+      targetDivisions: form.targetDivision === "DIVISIONS" && Array.isArray(form.targetDivisions) ? form.targetDivisions : [],
       targetUserIds: undefined,
+      targetSnapshotUserIds: undefined,
+      exemptedUserIds: undefined,
       myResponse: myByForm.get(form.id) || null
     }));
   const pendingMandatory = await getPendingMandatoryEvaluationsForStaff(actor);
@@ -1595,23 +1736,33 @@ async function createEvaluationForm(actor, data) {
   if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat membuat evaluasi.", 403);
   const validated = validateEvaluationFormInput(data);
   const now = new Date().toISOString();
+  const status = validated.status || "active";
+  const snapshotIds = status === "active" ? await computeTargetSnapshotIds(validated) : null;
   const record = {
     id: makeId("EVF"),
     creatorId: actor.id,
     creatorName: actor.name,
     targetDivision: validated.targetDivision,
+    targetDivisions: validated.targetDivisions,
     targetUserIds: validated.targetUserIds,
+    targetSnapshotUserIds: snapshotIds,
+    exemptedUserIds: [],
     mandatory: validated.mandatory,
+    startDate: validated.startDate,
     dueDate: validated.dueDate,
-    status: "active",
+    status,
     title: validated.title,
     description: validated.description,
+    instructions: validated.instructions,
     questions: validated.questions,
     createdAt: now,
+    publishedAt: status === "active" ? now : null,
+    closedAt: null,
     updatedAt: now
   };
   await insertRecord("evaluationForms", record);
-  await audit(actor, "evaluation_form.create", "evaluation_form", record.id, `Evaluasi dibuat: ${record.title}${record.mandatory ? " (Wajib)" : ""}.`);
+  const label = status === "draft" ? "Draf evaluasi disimpan" : "Evaluasi dipublikasikan";
+  await audit(actor, status === "draft" ? "evaluation_form.draft" : "evaluation_form.create", "evaluation_form", record.id, `${label}: ${record.title}${record.mandatory ? " (Wajib)" : ""}.`);
   return { ok: true, form: record };
 }
 
@@ -1621,19 +1772,47 @@ async function updateEvaluationForm(actor, data) {
   const form = await getRecord("evaluationForms", id);
   if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
   const validated = validateEvaluationFormInput(data);
+  const now = new Date().toISOString();
+  const changes = [];
+  if (form.title !== validated.title) changes.push("judul");
+  if ((form.mandatory === true) !== validated.mandatory) changes.push(validated.mandatory ? "kewajiban→Wajib" : "kewajiban→Tidak Wajib");
+  if ((form.dueDate || null) !== validated.dueDate) changes.push(`tenggat→${validated.dueDate || "tanpa batas"}`);
+  if ((form.startDate || null) !== validated.startDate) changes.push(`mulai→${validated.startDate || "-"}`);
+  const prevTargetKey = JSON.stringify([form.targetDivision, form.targetDivisions || [], form.targetUserIds || []]);
+  const nextTargetKey = JSON.stringify([validated.targetDivision, validated.targetDivisions, validated.targetUserIds]);
+  let targetSnapshotUserIds = Array.isArray(form.targetSnapshotUserIds) ? form.targetSnapshotUserIds : null;
+  let exemptedUserIds = Array.isArray(form.exemptedUserIds) ? form.exemptedUserIds.slice() : [];
+  if (prevTargetKey !== nextTargetKey) changes.push("target");
+  if (form.status !== "draft" && (prevTargetKey !== nextTargetKey || !targetSnapshotUserIds)) {
+    const newSnapshot = await computeTargetSnapshotIds(validated);
+    if (prevTargetKey !== nextTargetKey) {
+      const oldSet = new Set(targetSnapshotUserIds || []);
+      const newSet = new Set(newSnapshot);
+      for (const oldId of oldSet) {
+        if (!newSet.has(oldId) && !exemptedUserIds.includes(oldId)) exemptedUserIds.push(oldId);
+      }
+      exemptedUserIds = exemptedUserIds.filter(exId => !newSet.has(exId));
+    }
+    targetSnapshotUserIds = newSnapshot;
+  }
   const updated = {
     ...form,
     title: validated.title,
     description: validated.description,
+    instructions: validated.instructions,
     targetDivision: validated.targetDivision,
+    targetDivisions: validated.targetDivisions,
     targetUserIds: validated.targetUserIds,
+    targetSnapshotUserIds,
+    exemptedUserIds,
     mandatory: validated.mandatory,
+    startDate: validated.startDate,
     dueDate: validated.dueDate,
     questions: validated.questions,
-    updatedAt: new Date().toISOString()
+    updatedAt: now
   };
   await upsertRecord("evaluationForms", updated);
-  await audit(actor, "evaluation_form.update", "evaluation_form", id, `Evaluasi diperbarui: ${updated.title}${updated.mandatory ? " (Wajib)" : ""}.`);
+  await audit(actor, "evaluation_form.update", "evaluation_form", id, `Evaluasi diperbarui: ${updated.title}${changes.length ? " (" + changes.join(", ") + ")" : ""}.`);
   return { ok: true, form: updated };
 }
 
@@ -1644,10 +1823,81 @@ async function updateEvaluationFormStatus(actor, data) {
   if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
   const status = String(data?.status || "");
   if (!EVALUATION_FORM_STATUSES.includes(status)) throw apiError("Status evaluasi tidak valid.");
+  const now = new Date().toISOString();
+  const prevStatus = form.status;
   form.status = status;
+  if (status === "active") {
+    if (!form.publishedAt) form.publishedAt = now;
+    if (!Array.isArray(form.targetSnapshotUserIds) || prevStatus === "draft") {
+      form.targetSnapshotUserIds = await computeTargetSnapshotIds(form);
+    }
+    form.closedAt = null;
+  } else if (status === "closed") {
+    form.closedAt = now;
+  }
+  form.updatedAt = now;
+  await upsertRecord("evaluationForms", form);
+  const action = prevStatus === "draft" && status === "active" ? "evaluation_form.publish" : "evaluation_form.status";
+  await audit(actor, action, "evaluation_form", id, `Status evaluasi diubah: ${prevStatus} → ${status}.`);
+  return { ok: true, form };
+}
+
+async function duplicateEvaluationForm(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat menduplikasi evaluasi.", 403);
+  const sourceId = String(data?.formId || "");
+  const source = await getRecord("evaluationForms", sourceId);
+  if (!source) throw apiError("Evaluasi sumber tidak ditemukan.", 404);
+  const now = new Date().toISOString();
+  const newQuestions = (Array.isArray(source.questions) ? source.questions : []).map((q, idx) => ({
+    id: `Q-${idx + 1}-${crypto.randomBytes(4).toString("hex")}`,
+    label: q.label,
+    type: q.type,
+    required: q.required !== false,
+    options: Array.isArray(q.options) ? q.options.slice() : []
+  }));
+  const record = {
+    id: makeId("EVF"),
+    creatorId: actor.id,
+    creatorName: actor.name,
+    targetDivision: source.targetDivision || "ALL",
+    targetDivisions: Array.isArray(source.targetDivisions) ? source.targetDivisions.slice() : [],
+    targetUserIds: Array.isArray(source.targetUserIds) ? source.targetUserIds.slice() : [],
+    targetSnapshotUserIds: null,
+    exemptedUserIds: [],
+    mandatory: source.mandatory === true,
+    startDate: null,
+    dueDate: null,
+    status: "draft",
+    title: `${String(source.title || "Evaluasi").slice(0, 148)} (Salinan)`,
+    description: source.description || "",
+    instructions: source.instructions || "",
+    questions: newQuestions,
+    createdAt: now,
+    publishedAt: null,
+    closedAt: null,
+    updatedAt: now
+  };
+  await insertRecord("evaluationForms", record);
+  await audit(actor, "evaluation_form.duplicate", "evaluation_form", record.id, `Evaluasi diduplikasi dari ${source.id}: ${record.title}.`);
+  return { ok: true, form: record };
+}
+
+async function exemptEvaluationStaff(actor, data) {
+  if (actor.role !== "HRD") throw apiError("Hanya HRD yang dapat membebaskan kewajiban staf.", 403);
+  const formId = String(data?.formId || "");
+  const staffId = String(data?.staffId || "");
+  const exempted = data?.exempted === true;
+  if (!isValidId(staffId)) throw apiError("ID staf tidak valid.");
+  const form = await getRecord("evaluationForms", formId);
+  if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  const current = Array.isArray(form.exemptedUserIds) ? form.exemptedUserIds.slice() : [];
+  const next = exempted
+    ? [...new Set([...current, staffId])]
+    : current.filter(id => id !== staffId);
+  form.exemptedUserIds = next;
   form.updatedAt = new Date().toISOString();
   await upsertRecord("evaluationForms", form);
-  await audit(actor, "evaluation_form.status", "evaluation_form", id, `Status evaluasi diubah menjadi ${status}.`);
+  await audit(actor, exempted ? "evaluation_staff.exempt" : "evaluation_staff.unexempt", "evaluation_form", formId, `Staf ${staffId} ${exempted ? "dibebaskan dari" : "dikembalikan ke"} kewajiban evaluasi.`);
   return { ok: true, form };
 }
 
@@ -1677,7 +1927,11 @@ async function saveEvaluationDraft(actor, data) {
   const formId = String(data?.formId || "");
   const form = await getRecord("evaluationForms", formId);
   if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  if (form.status === "draft") throw apiError("Evaluasi belum dipublikasikan oleh HRD.", 400);
   if (form.status !== "active") throw apiError("Evaluasi sudah ditutup oleh HRD.", 400);
+  if (isEvaluationExpired(form)) throw apiError("Tenggat waktu evaluasi sudah berakhir.", 400);
+  if (isEvaluationNotStarted(form)) throw apiError("Periode pengisian evaluasi belum dimulai.", 400);
+  if (isStaffExempted(actor.id, form)) throw apiError("Anda dibebaskan dari evaluasi ini.", 403);
   if (!isStaffTargetedByForm(actor, form)) {
     throw apiError("Evaluasi ini tidak ditujukan untuk divisi Anda.", 403);
   }
@@ -1730,7 +1984,11 @@ async function submitEvaluationResponse(actor, data) {
   const formId = String(data?.formId || "");
   const form = await getRecord("evaluationForms", formId);
   if (!form) throw apiError("Evaluasi tidak ditemukan.", 404);
+  if (form.status === "draft") throw apiError("Evaluasi belum dipublikasikan oleh HRD.", 400);
   if (form.status !== "active") throw apiError("Evaluasi sudah ditutup oleh HRD.", 400);
+  if (isEvaluationExpired(form)) throw apiError("Tenggat waktu evaluasi sudah berakhir.", 400);
+  if (isEvaluationNotStarted(form)) throw apiError("Periode pengisian evaluasi belum dimulai.", 400);
+  if (isStaffExempted(actor.id, form)) throw apiError("Anda dibebaskan dari evaluasi ini.", 403);
   if (!isStaffTargetedByForm(actor, form)) {
     throw apiError("Evaluasi ini tidak ditujukan untuk divisi Anda.", 403);
   }
@@ -2273,6 +2531,8 @@ async function handleAction(body) {
   if (action === "createEvaluationForm") return createEvaluationForm(actor, data);
   if (action === "updateEvaluationForm") return updateEvaluationForm(actor, data);
   if (action === "updateEvaluationFormStatus") return updateEvaluationFormStatus(actor, data);
+  if (action === "duplicateEvaluationForm") return duplicateEvaluationForm(actor, data);
+  if (action === "exemptEvaluationStaff") return exemptEvaluationStaff(actor, data);
   if (action === "deleteEvaluationForm") return deleteEvaluationForm(actor, data);
   if (action === "saveEvaluationDraft") return saveEvaluationDraft(actor, data);
   if (action === "submitEvaluationResponse") return submitEvaluationResponse(actor, data);

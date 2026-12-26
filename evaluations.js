@@ -7,27 +7,96 @@
  const letters="ABCDEFGH";
  const chartPalette=["#dc2626","#ea580c","#d97706","#2563eb","#16a34a","#7c3aed","#0891b2","#db2777"];
 
- let hrdForms=[],hrdStaff=[],stafForms=[];
+ let hrdForms=[],hrdStaff=[],hrdSummary=null,stafForms=[];
  let editingFormId=null;
+ let editingFormStatus=null;
  let activeFormId=null;
  let activeReviewStaffId=null;
  let activeStafFormId=null;
  let activeStafMode="list"; // "list" | "fill" | "view"
  let selectedTargetUserIds=new Set();
+ let selectedTargetDivisions=new Set();
  let pendingMandatoryList=[];
  let mandatoryModalDismissedForFill=false;
  let staffState={search:"",status:"all",division:"all",sort:"name_asc",page:1,perPage:10};
  const expandedEssays=new Set();
 
- function fmtDateOnly(value){
-  if(!value)return "-";
-  const d=new Date(value+"T12:00:00+07:00");
-  if(!Number.isFinite(d.getTime()))return value;
-  return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeZone:"Asia/Jakarta"}).format(d);
+ function notifyApp(id,title,body,kind,action){
+  try{
+   if(typeof window.NEVNotifications?.add!=="function")return;
+   const uid=currentUser?.id||"guest";
+   const key="nev_notification_feed_v1:"+uid;
+   const existing=JSON.parse(localStorage.getItem(key)||"[]");
+   if(Array.isArray(existing)&&existing.some(n=>n&&n.id===id))return;
+   window.NEVNotifications.add({id,title,body,kind:kind||"info",action:action||null});
+  }catch(_){}
  }
- function targetLabel(div,count){
+ function syncEvaluationNotifications(role,forms){
+  if(!Array.isArray(forms)||!forms.length)return;
+  const nowDay=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta"}).format(new Date());
+  const addDays=(iso,n)=>{const d=new Date(iso+"T12:00:00+07:00");d.setDate(d.getDate()+n);return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta"}).format(d);};
+  const soonLimit=addDays(nowDay,2);
+  if(role==="HRD"){
+   forms.filter(f=>f.status==="active").forEach(f=>{
+    const c=computeFormCounts(f);
+    if(c.total>0&&c.selesai===c.total){
+     notifyApp("eval-hrd-done:"+f.id,"Evaluasi selesai 100%","Semua "+c.total+" staf target telah menyelesaikan \""+f.title+"\".","submission","hrd-evaluations");
+    }else if(f.dueDate&&!f.expired&&f.dueDate>=nowDay&&f.dueDate<=soonLimit&&c.belum+c.proses>0){
+     notifyApp("eval-hrd-due:"+f.id+":"+f.dueDate,"Tenggat evaluasi mendekat","\""+f.title+"\" berakhir "+fmtDateOnly(f.dueDate)+" ("+(c.belum+c.proses)+" staf belum selesai).","warning","hrd-evaluations");
+    }
+   });
+  }else if(role==="STAF"){
+   forms.filter(f=>f.status==="active"&&!f.expired&&!f.isExempted&&respStatus(f.myResponse)!=="selesai").forEach(f=>{
+    if(f.mandatory){
+     notifyApp("eval-staf-mand:"+f.id,"Evaluasi wajib dari HRD","Selesaikan \""+f.title+"\""+(f.dueDate?" sebelum "+fmtDateOnly(f.dueDate):"")+" untuk membuka semua fitur.","warning","staf-evaluations");
+    }else if(f.dueDate&&f.dueDate>=nowDay&&f.dueDate<=soonLimit){
+     notifyApp("eval-staf-due:"+f.id+":"+f.dueDate,"Tenggat evaluasi mendekat","\""+f.title+"\" berakhir "+fmtDateOnly(f.dueDate)+".","event","staf-evaluations");
+    }else{
+     notifyApp("eval-staf-new:"+f.id,"Evaluasi baru dari HRD","Kuesioner \""+f.title+"\" siap diisi.","info","staf-evaluations");
+    }
+   });
+  }
+ }
+ function targetLabel(div,count,divs){
   if(div==="SELECTED")return count?"Staf Tertentu ("+count+")":"Staf Tertentu";
+  if(div==="DIVISIONS"&&Array.isArray(divs)&&divs.length)return "Divisi: "+divs.join(", ");
   return !div||div==="ALL"?"Semua Staf":"Divisi "+div;
+ }
+ function formStatusBadgeHtml(form){
+  if(form?.status==="draft")return '<span class="eval-q-status draft">Draf</span>';
+  if(form?.status==="closed")return '<span class="eval-q-status closed">Ditutup</span>';
+  if(form?.expired)return '<span class="eval-q-status expired">Lewat Tenggat</span>';
+  if(form?.notStarted)return '<span class="eval-q-status proses">Terjadwal</span>';
+  return '<span class="eval-q-status active">Aktif</span>';
+ }
+ function showPublishConfirmModal({title,message,summaryRows,confirmLabel,cancelLabel="Kembali dan Periksa",onConfirm}){
+  $("evalPublishConfirmModal")?.remove();
+  const modal=document.createElement("div");
+  modal.id="evalPublishConfirmModal";
+  modal.className="mandatory-eval-backdrop";
+  modal.setAttribute("role","dialog");
+  modal.setAttribute("aria-modal","true");
+  modal.innerHTML=
+   '<div class="mandatory-eval-card" style="max-width:500px;text-align:left;">'+
+    '<div class="mandatory-eval-icon"><i class="fa-solid fa-clipboard-check"></i></div>'+
+    '<h2 style="text-align:center;">'+esc(title)+'</h2>'+
+    '<p class="mandatory-eval-desc" style="text-align:center;">'+esc(message)+'</p>'+
+    '<div class="mandatory-eval-info"><div class="mandatory-eval-meta-grid">'+
+     summaryRows.map(r=>'<div class="mandatory-eval-meta-item"><span>'+esc(r.label)+'</span><strong>'+esc(r.value)+'</strong></div>').join("")+
+    '</div></div>'+
+    '<div class="eval-q-confirm-actions">'+
+     '<button type="button" class="btn btn-outline" id="evalConfirmCancel">'+esc(cancelLabel)+'</button>'+
+     '<button type="button" class="btn btn-primary" id="evalConfirmProceed"><i class="fa-solid fa-check"></i> '+esc(confirmLabel)+'</button>'+
+    '</div>'+
+   '</div>';
+  document.body.appendChild(modal);
+  $("evalConfirmCancel")?.addEventListener("click",()=>modal.remove());
+  $("evalConfirmProceed")?.addEventListener("click",async()=>{
+   const btn=$("evalConfirmProceed");
+   if(btn)btn.disabled=true;
+   modal.remove();
+   await onConfirm();
+  });
  }
  function mandatoryBadgeHtml(form){
   return form?.mandatory
@@ -62,44 +131,93 @@
  function isNonEmptyAnswer(ans){
   return ans&&ans.value!==null&&ans.value!==undefined&&String(ans.value).trim()!=="";
  }
+ function fmtDateOnly(value){
+  if(!value)return "-";
+  const d=new Date(value+"T12:00:00+07:00");
+  if(!Number.isFinite(d.getTime()))return value;
+  return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeZone:"Asia/Jakarta"}).format(d);
+ }
  function getTargetStaffForForm(form){
+  if(form.status!=="draft"&&Array.isArray(form.targetSnapshotUserIds)){
+   const snap=new Set(form.targetSnapshotUserIds);
+   return hrdStaff.filter(u=>snap.has(u.id));
+  }
   if(form.targetDivision==="SELECTED"&&Array.isArray(form.targetUserIds)){
    const idSet=new Set(form.targetUserIds);
    return hrdStaff.filter(u=>idSet.has(u.id));
   }
+  if(form.targetDivision==="DIVISIONS"&&Array.isArray(form.targetDivisions)){
+   const dSet=new Set(form.targetDivisions);
+   return hrdStaff.filter(u=>dSet.has(u.division));
+  }
   return hrdStaff.filter(u=>!form.targetDivision||form.targetDivision==="ALL"||u.division===form.targetDivision);
+ }
+ function getAvailableDivisions(){
+  const divs=new Set(["Networking","Cyber","Sysadmin"]);
+  hrdStaff.forEach(u=>{if(u.division)divs.add(String(u.division));});
+  return [...divs].sort((a,b)=>a.localeCompare(b));
  }
  function syncTargetDivisionOptions(){
   const sel=$("hrdEvalTarget");
   if(!sel)return;
   const current=sel.value||"ALL";
-  const divs=new Set(["Networking","Cyber","Sysadmin"]);
-  hrdStaff.forEach(u=>{if(u.division)divs.add(String(u.division));});
+  const divs=getAvailableDivisions();
   sel.innerHTML='<option value="ALL">Semua Staf</option>'+
-   [...divs].sort((a,b)=>a.localeCompare(b)).map(d=>'<option value="'+esc(d)+'">Divisi '+esc(d)+'</option>').join("")+
+   '<option value="DIVISIONS">Beberapa Divisi…</option>'+
+   divs.map(d=>'<option value="'+esc(d)+'">Divisi '+esc(d)+'</option>').join("")+
    '<option value="SELECTED">Staf Tertentu…</option>';
   if([...sel.options].some(o=>o.value===current))sel.value=current;
   window.onHrdEvalTargetChange();
  }
  window.onHrdEvalTargetChange=function(){
-  const sel=$("hrdEvalTarget"),wrap=$("hrdEvalSpecificStaffWrap");
-  if(!sel||!wrap)return;
-  const show=sel.value==="SELECTED";
-  wrap.classList.toggle("hidden",!show);
-  if(show)window.renderHrdSpecificStaffPicker();
+  const sel=$("hrdEvalTarget"),wrap=$("hrdEvalSpecificStaffWrap"),multiWrap=$("hrdEvalMultiDivWrap");
+  if(!sel)return;
+  const showSel=sel.value==="SELECTED";
+  const showMulti=sel.value==="DIVISIONS";
+  if(wrap)wrap.classList.toggle("hidden",!showSel);
+  if(multiWrap)multiWrap.classList.toggle("hidden",!showMulti);
+  if(showSel)window.renderHrdSpecificStaffPicker();
+  if(showMulti)renderMultiDivPicker();
  };
+ function renderMultiDivPicker(){
+  const list=$("hrdEvalMultiDivList"),count=$("hrdEvalMultiDivCount");
+  if(!list)return;
+  const divs=getAvailableDivisions();
+  if(count)count.textContent=selectedTargetDivisions.size+" Divisi";
+  list.innerHTML=divs.map(d=>'<label><input type="checkbox" value="'+esc(d)+'"'+(selectedTargetDivisions.has(d)?" checked":"")+'><span>'+esc(d)+'</span></label>').join("");
+  list.querySelectorAll("input[type=checkbox]").forEach(cb=>cb.addEventListener("change",()=>{
+   if(cb.checked)selectedTargetDivisions.add(cb.value);else selectedTargetDivisions.delete(cb.value);
+   if(count)count.textContent=selectedTargetDivisions.size+" Divisi";
+  }));
+ }
+ function renderSelectedChips(){
+  const chips=$("hrdEvalSelectedChips");if(!chips)return;
+  if(!selectedTargetUserIds.size){chips.innerHTML="";chips.classList.add("hidden");return;}
+  chips.classList.remove("hidden");
+  chips.innerHTML=[...selectedTargetUserIds].map(id=>{
+   const u=hrdStaff.find(s=>s.id===id);
+   const label=u?(u.name+" ("+(u.division||"-")+")"):id;
+   return '<span class="eval-q-chip">'+esc(label)+'<button type="button" data-remove-id="'+esc(id)+'" aria-label="Hapus '+esc(label)+'">&times;</button></span>';
+  }).join("");
+  chips.querySelectorAll("button[data-remove-id]").forEach(btn=>btn.addEventListener("click",()=>{
+   selectedTargetUserIds.delete(btn.dataset.removeId);
+   window.renderHrdSpecificStaffPicker();
+  }));
+ }
  window.renderHrdSpecificStaffPicker=function(){
   const list=$("hrdEvalSpecificStaffList"),count=$("hrdEvalSelectedCount");
   if(!list)return;
   const q=String($("hrdEvalStaffPickSearch")?.value||"").trim().toLowerCase();
   const rows=hrdStaff.filter(u=>!q||String(u.name||"").toLowerCase().includes(q)||String(u.username||"").toLowerCase().includes(q));
   if(count)count.textContent=selectedTargetUserIds.size+" Dipilih";
+  renderSelectedChips();
   list.innerHTML=rows.length
    ?rows.map(u=>'<label class="eval-q-specific-item"><input type="checkbox" value="'+esc(u.id)+'"'+(selectedTargetUserIds.has(u.id)?" checked":"")+'><span><strong>'+esc(u.name)+'</strong><small>'+esc(u.username||"-")+' · '+esc(u.division||"-")+'</small></span></label>').join("")
    :'<div style="grid-column:1/-1;color:#64748b;font-size:12px;">Tidak ada staf ditemukan.</div>';
   list.querySelectorAll("input[type=checkbox]").forEach(cb=>cb.addEventListener("change",()=>{
    if(cb.checked)selectedTargetUserIds.add(cb.value);else selectedTargetUserIds.delete(cb.value);
    if(count)count.textContent=selectedTargetUserIds.size+" Dipilih";
+   renderSelectedChips();
   }));
  };
  window.updateHrdMandatoryHint=function(){
@@ -110,10 +228,12 @@
    :"Tidak Wajib: Staf dapat mengisi evaluasi tanpa pembatasan akses terhadap fitur lainnya.";
  };
  function showHrdView(view){
+  const topSum=$("hrdEvalTopSummary");
   const builder=$("hrdEvalBuilderSection");
   const overview=$("hrdEvalOverviewSection");
   const detail=$("hrdEvalDetailSection");
   const review=$("hrdEvalReviewSection");
+  if(topSum)topSum.classList.toggle("hidden",view!=="overview");
   if(builder)builder.classList.toggle("hidden",view!=="overview");
   if(overview)overview.classList.toggle("hidden",view!=="overview");
   if(detail)detail.classList.toggle("hidden",view!=="detail");
@@ -204,14 +324,19 @@
  }
  function resetHrdBuilder(){
   editingFormId=null;
+  editingFormStatus=null;
   selectedTargetUserIds=new Set();
-  const title=$("hrdEvalBuilderTitle"),sub=$("hrdEvalBuilderSubtitle"),cancelBtn=$("hrdEvalCancelEditBtn"),submitBtn=$("hrdEvalSubmitBtn");
+  selectedTargetDivisions=new Set();
+  const title=$("hrdEvalBuilderTitle"),sub=$("hrdEvalBuilderSubtitle"),cancelBtn=$("hrdEvalCancelEditBtn"),submitBtn=$("hrdEvalSubmitBtn"),draftBtn=$("hrdEvalSaveDraftBtn");
   if(title)title.innerHTML='<i class="fa-solid fa-clipboard-list"></i> Buat Kuesioner Evaluasi';
   if(sub)sub.textContent="Susun pertanyaan evaluasi secara vertikal agar mudah diisi oleh staf.";
   if(cancelBtn)cancelBtn.classList.add("hidden");
+  if(draftBtn)draftBtn.classList.remove("hidden");
   if(submitBtn)submitBtn.innerHTML='<i class="fa-solid fa-paper-plane"></i> Publikasikan Evaluasi';
   $("hrdEvalCreateForm")?.reset();
+  if($("hrdEvalStartDate"))$("hrdEvalStartDate").value="";
   if($("hrdEvalDueDate"))$("hrdEvalDueDate").value="";
+  if($("hrdEvalInstructions"))$("hrdEvalInstructions").value="";
   const optFalse=document.querySelector('input[name="hrdEvalMandatory"][value="false"]');
   if(optFalse)optFalse.checked=true;
   window.updateHrdMandatoryHint();
@@ -224,17 +349,24 @@
  function startEditHrdEvaluation(form){
   if(!form)return;
   editingFormId=form.id;
+  editingFormStatus=form.status||"active";
   selectedTargetUserIds=new Set(Array.isArray(form.targetUserIds)?form.targetUserIds:[]);
+  selectedTargetDivisions=new Set(Array.isArray(form.targetDivisions)?form.targetDivisions:[]);
   showHrdView("overview");
-  const title=$("hrdEvalBuilderTitle"),sub=$("hrdEvalBuilderSubtitle"),cancelBtn=$("hrdEvalCancelEditBtn"),submitBtn=$("hrdEvalSubmitBtn");
+  const title=$("hrdEvalBuilderTitle"),sub=$("hrdEvalBuilderSubtitle"),cancelBtn=$("hrdEvalCancelEditBtn"),submitBtn=$("hrdEvalSubmitBtn"),draftBtn=$("hrdEvalSaveDraftBtn");
   if(title)title.innerHTML='<i class="fa-solid fa-pen-to-square"></i> Edit Kuesioner Evaluasi';
-  if(sub)sub.textContent="Perbarui judul, deskripsi, target, kewajiban, atau pertanyaan. ID pertanyaan lama dipertahankan agar jawaban sebelumnya tetap terhubung.";
+  if(sub)sub.textContent="Perbarui informasi, target, kewajiban, atau pertanyaan. ID pertanyaan lama dipertahankan agar jawaban sebelumnya tetap terhubung.";
   if(cancelBtn)cancelBtn.classList.remove("hidden");
-  if(submitBtn)submitBtn.innerHTML='<i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan Evaluasi';
+  if(draftBtn)draftBtn.classList.toggle("hidden",form.status!=="draft");
+  if(submitBtn)submitBtn.innerHTML=form.status==="draft"
+   ?'<i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan Draf'
+   :'<i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan Evaluasi';
   syncTargetDivisionOptions();
   if($("hrdEvalTitle"))$("hrdEvalTitle").value=form.title||"";
   if($("hrdEvalTarget"))$("hrdEvalTarget").value=form.targetDivision||"ALL";
   if($("hrdEvalDescription"))$("hrdEvalDescription").value=form.description||"";
+  if($("hrdEvalInstructions"))$("hrdEvalInstructions").value=form.instructions||"";
+  if($("hrdEvalStartDate"))$("hrdEvalStartDate").value=form.startDate||"";
   if($("hrdEvalDueDate"))$("hrdEvalDueDate").value=form.dueDate||"";
   const mRadio=document.querySelector('input[name="hrdEvalMandatory"][value="'+(form.mandatory?"true":"false")+'"]');
   if(mRadio)mRadio.checked=true;
@@ -255,16 +387,20 @@
   renumberQuestions();
  };
 
- window.submitHrdEvaluationForm=async function(event){
-  event.preventDefault();
-  if(!currentUser||currentUser.role!=="HRD"){toast("Hanya HRD yang dapat mengelola evaluasi.","error");return;}
+ function readBuilderPayload(statusOverride){
   const title=$("hrdEvalTitle")?.value.trim()||"";
   const targetDivision=$("hrdEvalTarget")?.value||"ALL";
+  const targetDivisions=targetDivision==="DIVISIONS"?[...selectedTargetDivisions]:[];
   const targetUserIds=targetDivision==="SELECTED"?[...selectedTargetUserIds]:[];
   const mandatory=document.querySelector('input[name="hrdEvalMandatory"]:checked')?.value==="true";
+  const startDate=$("hrdEvalStartDate")?.value||null;
   const dueDate=$("hrdEvalDueDate")?.value||null;
   const description=$("hrdEvalDescription")?.value.trim()||"";
-  if(targetDivision==="SELECTED"&&!targetUserIds.length){toast("Pilih minimal satu staf target.","error");return;}
+  const instructions=$("hrdEvalInstructions")?.value.trim()||"";
+  if(title.length<3){toast("Judul evaluasi minimal 3 karakter.","error");return null;}
+  if(targetDivision==="SELECTED"&&!targetUserIds.length){toast("Pilih minimal satu staf target.","error");return null;}
+  if(targetDivision==="DIVISIONS"&&!targetDivisions.length){toast("Pilih minimal satu divisi target.","error");return null;}
+  if(startDate&&dueDate&&dueDate<startDate){toast("Tenggat waktu tidak boleh lebih awal daripada tanggal mulai.","error");return null;}
   const rows=Array.from($("hrdEvalQuestionList")?.children||[]);
   const questions=rows.map(row=>{
    const id=row.dataset.questionId||undefined;
@@ -276,27 +412,79 @@
     :[];
    return {id,label,type,required,options};
   });
-  if(title.length<3){toast("Judul evaluasi minimal 3 karakter.","error");return;}
-  if(questions.some(q=>q.label.length<3)){toast("Setiap pertanyaan minimal 3 karakter.","error");return;}
-  if(questions.some(q=>q.type==="choice"&&new Set(q.options).size<2)){toast("Pertanyaan pilihan ganda minimal memiliki 2 opsi unik.","error");return;}
-  const button=$("hrdEvalSubmitBtn");
+  if(!questions.length){toast("Minimal harus ada 1 pertanyaan evaluasi.","error");return null;}
+  if(questions.some(q=>q.label.length<3)){toast("Setiap pertanyaan minimal 3 karakter.","error");return null;}
+  if(questions.some(q=>q.type==="choice"&&new Set(q.options).size<2)){toast("Pertanyaan pilihan ganda minimal memiliki 2 opsi unik.","error");return null;}
+  const draftTargetForm={status:"draft",targetDivision,targetDivisions,targetUserIds};
+  const estimatedTargetCount=getTargetStaffForForm(draftTargetForm).length;
+  return {
+   title,description,instructions,targetDivision,targetDivisions,targetUserIds,
+   mandatory,startDate,dueDate,questions,
+   status:statusOverride,estimatedTargetCount
+  };
+ }
+
+ async function executeSaveHrdEvaluation(payload,isDraft){
+  const button=isDraft?$("hrdEvalSaveDraftBtn"):$("hrdEvalSubmitBtn");
   if(button){button.disabled=true;button.setAttribute("aria-busy","true");}
   try{
    const action=editingFormId?"updateEvaluationForm":"createEvaluationForm";
-   const payload=editingFormId
-    ?{formId:editingFormId,title,description,targetDivision,targetUserIds,mandatory,dueDate,questions}
-    :{title,description,targetDivision,targetUserIds,mandatory,dueDate,questions};
-   const result=await cloudPost(action,payload,1);
+   const body=editingFormId?{formId:editingFormId,...payload}:payload;
+   const result=await cloudPost(action,body,1);
    if(!result?.ok)throw new Error(result?.error||"Evaluasi gagal disimpan.");
    const wasEditing=Boolean(editingFormId);
+   const createdId=result.form?.id;
    resetHrdBuilder();
-   toast(wasEditing?"Perubahan evaluasi berhasil disimpan.":"Form evaluasi berhasil dipublikasikan ke STAF.","success");
+   if(!wasEditing&&!isDraft&&createdId){
+    notifyApp("eval-pub:"+createdId,"Evaluasi dipublikasikan","\""+payload.title+"\" telah dikirim ke "+payload.estimatedTargetCount+" staf target"+(payload.mandatory?" (Wajib Diisi)":""),"submission","hrd-evaluations");
+   }
+   toast(
+    isDraft?"Draf evaluasi berhasil disimpan.":(wasEditing?"Perubahan evaluasi berhasil disimpan.":"Evaluasi berhasil dipublikasikan ke STAF."),
+    "success"
+   );
    await loadHrdEvaluations();
   }catch(error){
    toast("Gagal menyimpan evaluasi: "+friendlyCloudError(error),"error");
   }finally{
    if(button){button.disabled=false;button.removeAttribute("aria-busy");}
   }
+ }
+
+ window.saveHrdEvaluationDraft=async function(){
+  if(!currentUser||currentUser.role!=="HRD"){toast("Hanya HRD yang dapat mengelola evaluasi.","error");return;}
+  const payload=readBuilderPayload("draft");
+  if(!payload)return;
+  await executeSaveHrdEvaluation(payload,true);
+ };
+
+ window.submitHrdEvaluationForm=async function(event){
+  event.preventDefault();
+  if(!currentUser||currentUser.role!=="HRD"){toast("Hanya HRD yang dapat mengelola evaluasi.","error");return;}
+  const isEditingDraft=editingFormId&&editingFormStatus==="draft";
+  const payload=readBuilderPayload(isEditingDraft?"draft":"active");
+  if(!payload)return;
+  if(isEditingDraft){
+   await executeSaveHrdEvaluation(payload,true);
+   return;
+  }
+  const summaryRows=[
+   {label:"Nama Evaluasi",value:payload.title},
+   {label:"Target Peserta",value:targetLabel(payload.targetDivision,payload.targetUserIds.length,payload.targetDivisions)},
+   {label:"Jumlah Staf Target",value:payload.estimatedTargetCount+" Staf"},
+   {label:"Kewajiban",value:payload.mandatory?"WAJIB DIISI":"Tidak Wajib"},
+   {label:"Periode",value:(payload.startDate?fmtDateOnly(payload.startDate):"Langsung")+" s.d. "+(payload.dueDate?fmtDateOnly(payload.dueDate):"Tanpa batas")},
+   {label:"Jumlah Pertanyaan",value:payload.questions.length+" Pertanyaan"}
+  ];
+  const msg=editingFormId
+   ?"Perubahan pada evaluasi ini akan langsung berlaku bagi seluruh "+payload.estimatedTargetCount+" staf target"+(payload.mandatory?". Status WAJIB DIISI akan mengunci fitur staf yang belum selesai.":"." )
+   :"Anda akan memublikasikan \""+payload.title+"\" kepada "+payload.estimatedTargetCount+" staf. "+(payload.mandatory?"Evaluasi ini bersifat WAJIB DIISI sehingga seluruh staf target harus menyelesaikannya sebelum dapat menggunakan fitur NEV Absenku lainnya.":"Evaluasi ini bersifat tidak wajib.");
+  showPublishConfirmModal({
+   title:editingFormId?"Konfirmasi Perubahan Evaluasi":"Konfirmasi Publikasi Evaluasi",
+   message:msg,
+   summaryRows,
+   confirmLabel:editingFormId?"Ya, Simpan Perubahan":"Ya, Publikasikan",
+   onConfirm:()=>executeSaveHrdEvaluation(payload,false)
+  });
  };
 
  /* =========================================================
@@ -373,7 +561,54 @@
   link.href=url;link.download="nev-"+safeName+".csv";
   document.body.appendChild(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
-  toast("Data evaluasi berhasil disimpan sebagai CSV.","success");
+  toast("Data evaluasi individual berhasil disimpan sebagai CSV.","success");
+ }
+ function exportEvaluationAnonymousExcel(form){
+  const submitted=(Array.isArray(form.responses)?form.responses:[]).filter(r=>respStatus(r)==="selesai");
+  const counts=computeFormCounts(form);
+  const aoa=[
+   ["LAPORAN HASIL EVALUASI ANONIM — "+String(form.title||"Evaluasi")],
+   ["Target",targetLabel(form.targetDivision,form.targetUserIds?.length,form.targetDivisions)],
+   ["Total Target",counts.total,"Selesai",counts.selesai,"Proses",counts.proses,"Belum",counts.belum,"Dibebaskan",counts.dibebaskan],
+   []
+  ];
+  (form.questions||[]).forEach((q,qIdx)=>{
+   aoa.push(["Pertanyaan "+(qIdx+1),q.label,"Tipe",typeLabel(q.type)]);
+   const rawVals=submitted.map(r=>(r.answers||[]).find(a=>a.questionId===q.id)?.value).filter(v=>v!==null&&v!==undefined&&String(v).trim()!=="");
+   if(q.type==="text"){
+    aoa.push(["No. Anonim","Jawaban (Tanpa Identitas)"]);
+    rawVals.forEach((v,idx)=>aoa.push(["Jawaban "+(idx+1),String(v)]));
+    if(!rawVals.length)aoa.push(["-","Belum ada jawaban"]);
+   }else{
+    const buckets=q.type==="choice"
+     ?(q.options||[]).map((opt,oIdx)=>({label:(letters[oIdx]?letters[oIdx]+". ":"")+opt,count:rawVals.filter(v=>String(v)===opt).length}))
+     :[1,2,3,4,5].map(n=>({label:n+" — "+scaleHints[n-1],count:rawVals.filter(v=>Number(v)===n).length}));
+    const tot=buckets.reduce((s,b)=>s+b.count,0);
+    if(q.type==="scale"&&tot>0){
+     aoa.push(["Rata-rata",(rawVals.reduce((s,v)=>s+Number(v),0)/tot).toFixed(2)+" / 5"]);
+    }
+    aoa.push(["Opsi","Jumlah Respons","Persentase"]);
+    buckets.forEach(b=>aoa.push([b.label,b.count,(tot?(b.count/tot*100):0).toFixed(1)+"%"]));
+   }
+   aoa.push([]);
+  });
+  const safeName=String(form.title||"evaluasi").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"evaluasi";
+  if(typeof XLSX!=="undefined"&&XLSX.utils){
+   const wb=XLSX.utils.book_new();
+   const ws=XLSX.utils.aoa_to_sheet(aoa);
+   XLSX.utils.book_append_sheet(wb,ws,"Hasil Anonim");
+   XLSX.writeFile(wb,"nev-"+safeName+"-anonim.xlsx");
+   toast("Hasil evaluasi anonim berhasil disimpan sebagai Excel.","success");
+   return;
+  }
+  const csv=aoa.map(line=>line.map(cell=>'"'+String(cell).replace(/"/g,'""')+'"').join(",")).join("\n");
+  const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;link.download="nev-"+safeName+"-anonim.csv";
+  document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast("Hasil evaluasi anonim berhasil disimpan sebagai CSV.","success");
  }
 
  /* =========================================================
@@ -389,8 +624,12 @@
    if(!result?.ok)throw new Error(result?.error||"Data evaluasi tidak dapat dimuat.");
    hrdForms=Array.isArray(result.forms)?result.forms:[];
    hrdStaff=Array.isArray(result.staff)?result.staff:[];
+   hrdSummary=result.summary||null;
    syncTargetDivisionOptions();
+   syncCreatorFilterOptions();
+   renderHrdTopSummary();
    renderHrdEvaluations();
+   syncEvaluationNotifications("HRD",hrdForms);
    if(activeFormId){
     const current=hrdForms.find(f=>f.id===activeFormId);
     if(!current){activeFormId=null;activeReviewStaffId=null;showHrdView("overview");}
@@ -406,25 +645,65 @@
 
  function computeFormCounts(form){
   const target=getTargetStaffForForm(form);
+  const exempted=new Set(Array.isArray(form.exemptedUserIds)?form.exemptedUserIds:[]);
   const respByStaff=new Map((form.responses||[]).map(r=>[r.staffId,r]));
-  let selesai=0,proses=0,belum=0;
+  let selesai=0,proses=0,belum=0,dibebaskan=0;
   target.forEach(u=>{
+   if(exempted.has(u.id)){dibebaskan++;return;}
    const st=respStatus(respByStaff.get(u.id));
    if(st==="selesai")selesai++;
    else if(st==="proses")proses++;
    else belum++;
   });
-  return {total:target.length,belum,proses,selesai};
+  return {total:Math.max(0,target.length-dibebaskan),rawTotal:target.length,belum,proses,selesai,dibebaskan};
+ }
+ function syncCreatorFilterOptions(){
+  const sel=$("hrdEvalCreatorFilter");if(!sel)return;
+  const current=sel.value||"all";
+  const creators=[...new Set(hrdForms.map(f=>f.creatorName||"Admin HRD"))].sort((a,b)=>a.localeCompare(b,"id"));
+  sel.innerHTML='<option value="all">Semua Pembuat</option>'+creators.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
+  if([...sel.options].some(o=>o.value===current))sel.value=current;
+ }
+ function renderHrdTopSummary(){
+  const wrap=$("hrdEvalTopSummary");if(!wrap)return;
+  const s=hrdSummary||{
+   totalForms:hrdForms.length,
+   activeForms:hrdForms.filter(f=>f.status==="active").length,
+   mandatoryForms:hrdForms.filter(f=>f.status==="active"&&f.mandatory).length,
+   uniqueTargetStaff:new Set(hrdForms.filter(f=>f.status!=="draft").flatMap(f=>getTargetStaffForForm(f).map(u=>u.id))).size,
+   notStartedAssignments:hrdForms.filter(f=>f.status==="active").reduce((sum,f)=>sum+computeFormCounts(f).belum,0),
+   inProgressAssignments:hrdForms.filter(f=>f.status==="active").reduce((sum,f)=>sum+computeFormCounts(f).proses,0),
+   completedAssignments:hrdForms.filter(f=>f.status==="active").reduce((sum,f)=>sum+computeFormCounts(f).selesai,0)
+  };
+  wrap.innerHTML=
+   '<div class="eval-q-stat-card is-total"><span>Total Evaluasi</span><strong>'+s.totalForms+'</strong><small>Semua status</small></div>'+
+   '<div class="eval-q-stat-card"><span>Aktif</span><strong>'+s.activeForms+'</strong><small>Sedang berjalan</small></div>'+
+   '<div class="eval-q-stat-card is-belum"><span>Evaluasi Wajib</span><strong>'+s.mandatoryForms+'</strong><small>Aktif &amp; mengunci</small></div>'+
+   '<div class="eval-q-stat-card"><span>Staf Target</span><strong>'+s.uniqueTargetStaff+'</strong><small>Staf unik</small></div>'+
+   '<div class="eval-q-stat-card is-belum"><span>Belum</span><strong>'+s.notStartedAssignments+'</strong><small>Penugasan aktif</small></div>'+
+   '<div class="eval-q-stat-card is-proses"><span>Proses</span><strong>'+s.inProgressAssignments+'</strong><small>Draft aktif</small></div>'+
+   '<div class="eval-q-stat-card is-selesai"><span>Selesai</span><strong>'+s.completedAssignments+'</strong><small>Terkirim aktif</small></div>'+
+   '<p class="eval-q-top-note">Staf Target dihitung unik tanpa duplikasi lintas evaluasi. Angka Belum, Proses, dan Selesai adalah total penugasan pada evaluasi yang berstatus Aktif.</p>';
  }
 
  window.renderHrdEvaluations=function(){
   const box=$("hrdEvalFormList");if(!box)return;
   const filter=$("hrdEvalStatusFilter")?.value||"all";
+  const mandFilter=$("hrdEvalMandatoryFilter")?.value||"all";
+  const creatorFilter=$("hrdEvalCreatorFilter")?.value||"all";
+  const sortOrder=$("hrdEvalSortOrder")?.value||"newest";
   const q=String($("hrdEvalSearch")?.value||"").trim().toLowerCase();
-  const rows=hrdForms.filter(f=>{
+  let rows=hrdForms.filter(f=>{
    if(filter!=="all"&&f.status!==filter)return false;
+   if(mandFilter==="mandatory"&&!f.mandatory)return false;
+   if(mandFilter==="optional"&&f.mandatory)return false;
+   if(creatorFilter!=="all"&&(f.creatorName||"Admin HRD")!==creatorFilter)return false;
    if(q&&!String(f.title||"").toLowerCase().includes(q)&&!String(f.description||"").toLowerCase().includes(q))return false;
    return true;
+  });
+  rows.sort((a,b)=>{
+   const cmp=String(a.createdAt||"").localeCompare(String(b.createdAt||""));
+   return sortOrder==="oldest"?cmp:-cmp;
   });
   if(!rows.length){
    box.innerHTML=emptyBox("Belum ada kuesioner evaluasi","Buat kuesioner baru melalui formulir di atas atau ubah filter pencarian.");
@@ -433,14 +712,17 @@
   box.innerHTML=rows.map(form=>{
    const counts=computeFormCounts(form);
    const qTotal=Array.isArray(form.questions)?form.questions.length:0;
+   const isDraft=form.status==="draft";
    const active=form.status==="active";
+   const pct=counts.total>0?Math.round(counts.selesai/counts.total*100):0;
    return '<article class="eval-q-card is-clickable" data-form-id="'+esc(form.id)+'">'+
     '<div class="eval-q-card-head"><div>'+
-     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,form.targetUserIds?.length))+'</span><span class="complaint-category">'+qTotal+' Pertanyaan</span></div>'+
+     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,form.targetUserIds?.length,form.targetDivisions))+'</span><span class="complaint-category">'+qTotal+' Pertanyaan</span></div>'+
      '<h4 class="eval-q-card-title">'+esc(form.title)+'</h4>'+
-     '<div class="eval-q-card-meta"><span>Dibuat '+esc(fmtDate(form.createdAt))+'</span><span>&bull;</span><span>Oleh '+esc(form.creatorName||"HRD")+'</span></div>'+
-    '</div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
+     '<div class="eval-q-card-meta"><span>Oleh '+esc(form.creatorName||"HRD")+'</span><span>&bull;</span><span>Dibuat '+esc(fmtDate(form.createdAt))+'</span>'+(form.publishedAt?'<span>&bull;</span><span>Terbit '+esc(fmtDateOnly(String(form.publishedAt).slice(0,10)))+'</span>':'')+'</div>'+
+    '</div>'+formStatusBadgeHtml(form)+'</div>'+
     (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
+    (isDraft?'':'<div class="eval-q-prog-wrap" style="max-width:none;"><div class="eval-q-prog-meta"><span>Progres: <strong>'+counts.selesai+'/'+counts.total+'</strong> staf selesai'+(counts.dibebaskan?' · '+counts.dibebaskan+' dibebaskan':'')+'</span><span>'+pct+'%</span></div><div class="eval-q-prog-track"><div class="eval-q-prog-fill is-selesai" style="width:'+pct+'%"></div></div></div>')+
     '<div class="eval-q-mini-stats">'+
      '<div class="eval-q-mini-stat"><span>Target Staf</span><strong>'+counts.total+'</strong></div>'+
      '<div class="eval-q-mini-stat is-selesai"><span>Selesai</span><strong>'+counts.selesai+'</strong></div>'+
@@ -448,14 +730,21 @@
      '<div class="eval-q-mini-stat is-belum"><span>Belum</span><strong>'+counts.belum+'</strong></div>'+
     '</div>'+
     '<div class="eval-q-actions">'+
-     '<button type="button" class="btn btn-primary eval-btn-open"><i class="fa-solid fa-chart-pie"></i> Lihat Detail</button>'+
+     (isDraft
+      ?'<button type="button" class="btn btn-primary eval-btn-publish"><i class="fa-solid fa-paper-plane"></i> Publikasikan</button>'
+      :'<button type="button" class="btn btn-primary eval-btn-open"><i class="fa-solid fa-chart-pie"></i> Lihat Detail</button>')+
      '<button type="button" class="btn btn-outline eval-btn-edit"><i class="fa-solid fa-pen"></i> Edit</button>'+
-     '<button type="button" class="btn btn-secondary eval-btn-toggle"><i class="fa-solid '+(active?"fa-lock":"fa-lock-open")+'"></i> '+(active?"Tutup":"Aktifkan")+'</button>'+
-     '<button type="button" class="btn btn-outline eval-btn-export"><i class="fa-solid fa-file-excel"></i> Simpan Data</button>'+
+     (isDraft?'':'<button type="button" class="btn btn-secondary eval-btn-toggle"><i class="fa-solid '+(active?"fa-lock":"fa-lock-open")+'"></i> '+(active?"Tutup":"Aktifkan")+'</button>')+
+     '<button type="button" class="btn btn-outline eval-btn-duplicate"><i class="fa-solid fa-copy"></i> Duplikat</button>'+
+     (isDraft?'':'<button type="button" class="btn btn-outline eval-btn-export"><i class="fa-solid fa-file-excel"></i> Simpan Data</button>')+
      '<button type="button" class="btn btn-danger eval-btn-delete"><i class="fa-solid fa-trash"></i> Hapus</button>'+
     '</div></article>';
   }).join("");
 
+  box.querySelectorAll(".eval-btn-publish").forEach(btn=>btn.addEventListener("click",()=>{
+   const form=hrdForms.find(f=>f.id===btn.closest(".eval-q-card")?.dataset.formId);
+   if(form)confirmAndPublishDraft(form,btn);
+  }));
   box.querySelectorAll(".eval-btn-open").forEach(btn=>btn.addEventListener("click",()=>{
    const id=btn.closest(".eval-q-card")?.dataset.formId;
    const form=hrdForms.find(f=>f.id===id);
@@ -470,6 +759,7 @@
    if(form)startEditHrdEvaluation(form);
   }));
   box.querySelectorAll(".eval-btn-toggle").forEach(btn=>btn.addEventListener("click",()=>toggleFormStatus(btn.closest(".eval-q-card")?.dataset.formId,btn)));
+  box.querySelectorAll(".eval-btn-duplicate").forEach(btn=>btn.addEventListener("click",()=>duplicateForm(btn.closest(".eval-q-card")?.dataset.formId,btn)));
   box.querySelectorAll(".eval-btn-export").forEach(btn=>btn.addEventListener("click",()=>{
    const form=hrdForms.find(f=>f.id===btn.closest(".eval-q-card")?.dataset.formId);
    if(form)exportEvaluationExcel(form);
@@ -477,16 +767,73 @@
   box.querySelectorAll(".eval-btn-delete").forEach(btn=>btn.addEventListener("click",()=>deleteWholeForm(btn.closest(".eval-q-card")?.dataset.formId,btn)));
  };
 
+ function confirmAndPublishDraft(form,btn){
+  const counts=computeFormCounts(form);
+  showPublishConfirmModal({
+   title:"Konfirmasi Publikasi Draf",
+   message:"Anda akan memublikasikan \""+form.title+"\" kepada "+counts.rawTotal+" staf. "+(form.mandatory?"Evaluasi ini bersifat WAJIB DIISI sehingga seluruh staf target harus menyelesaikannya sebelum menggunakan fitur lain.":"Evaluasi ini bersifat tidak wajib."),
+   summaryRows:[
+    {label:"Nama Evaluasi",value:form.title},
+    {label:"Target Peserta",value:targetLabel(form.targetDivision,form.targetUserIds?.length,form.targetDivisions)},
+    {label:"Jumlah Staf Target",value:counts.rawTotal+" Staf"},
+    {label:"Kewajiban",value:form.mandatory?"WAJIB DIISI":"Tidak Wajib"},
+    {label:"Periode",value:(form.startDate?fmtDateOnly(form.startDate):"Langsung")+" s.d. "+(form.dueDate?fmtDateOnly(form.dueDate):"Tanpa batas")},
+    {label:"Pertanyaan",value:(form.questions?.length||0)+" Pertanyaan"}
+   ],
+   confirmLabel:"Ya, Publikasikan",
+   onConfirm:async()=>{
+    if(btn)btn.disabled=true;
+    try{
+     const res=await cloudPost("updateEvaluationFormStatus",{formId:form.id,status:"active"},1);
+     if(!res?.ok)throw new Error(res?.error||"Draf gagal dipublikasikan.");
+     notifyApp("eval-pub:"+form.id,"Evaluasi dipublikasikan","\""+form.title+"\" telah aktif untuk "+counts.rawTotal+" staf target.","submission","hrd-evaluations");
+     toast("Evaluasi berhasil dipublikasikan ke STAF.","success");
+     await loadHrdEvaluations();
+    }catch(e){toast("Gagal memublikasikan evaluasi: "+friendlyCloudError(e),"error");}finally{if(btn&&btn.isConnected)btn.disabled=false;}
+   }
+  });
+ }
+
+ async function duplicateForm(formId,btn){
+  if(!formId)return;
+  if(btn)btn.disabled=true;
+  try{
+   const res=await cloudPost("duplicateEvaluationForm",{formId},1);
+   if(!res?.ok)throw new Error(res?.error||"Evaluasi gagal diduplikasi.");
+   toast("Evaluasi berhasil diduplikasi sebagai Draf.","success");
+   await loadHrdEvaluations();
+  }catch(e){toast("Gagal menduplikasi: "+friendlyCloudError(e),"error");}finally{if(btn&&btn.isConnected)btn.disabled=false;}
+ }
+
  async function toggleFormStatus(formId,btn){
   const form=hrdForms.find(f=>f.id===formId);if(!form)return;
   const next=form.status==="active"?"closed":"active";
-  if(btn)btn.disabled=true;
-  try{
-   const res=await cloudPost("updateEvaluationFormStatus",{formId:form.id,status:next},1);
-   if(!res?.ok)throw new Error(res?.error||"Status gagal diperbarui.");
-   toast(next==="closed"?"Evaluasi ditutup.":"Evaluasi diaktifkan kembali.","success");
-   await loadHrdEvaluations();
-  }catch(e){toast("Gagal mengubah status: "+friendlyCloudError(e),"error");}finally{if(btn&&btn.isConnected)btn.disabled=false;}
+  const counts=computeFormCounts(form);
+  const proceed=async()=>{
+   if(btn)btn.disabled=true;
+   try{
+    const res=await cloudPost("updateEvaluationFormStatus",{formId:form.id,status:next},1);
+    if(!res?.ok)throw new Error(res?.error||"Status gagal diperbarui.");
+    toast(next==="closed"?"Evaluasi ditutup. Penguncian wajib dihentikan tanpa menghapus riwayat.":"Evaluasi diaktifkan kembali.","success");
+    await loadHrdEvaluations();
+   }catch(e){toast("Gagal mengubah status: "+friendlyCloudError(e),"error");}finally{if(btn&&btn.isConnected)btn.disabled=false;}
+  };
+  if(next==="closed"&&counts.belum+counts.proses>0){
+   showPublishConfirmModal({
+    title:"Tutup Evaluasi?",
+    message:"Terdapat "+(counts.belum+counts.proses)+" staf yang belum menyelesaikan evaluasi. Menutup evaluasi akan menghentikan pengiriman baru dan membebaskan kunci wajib tanpa menghapus jawaban yang sudah masuk.",
+    summaryRows:[
+     {label:"Nama Evaluasi",value:form.title},
+     {label:"Selesai",value:counts.selesai+" Staf"},
+     {label:"Belum / Proses",value:(counts.belum+counts.proses)+" Staf"},
+     {label:"Kewajiban",value:form.mandatory?"Wajib Diisi":"Tidak Wajib"}
+    ],
+    confirmLabel:"Ya, Tutup Evaluasi",
+    onConfirm:proceed
+   });
+   return;
+  }
+  await proceed();
  }
  async function deleteWholeForm(formId,btn){
   const form=hrdForms.find(f=>f.id===formId);
@@ -559,12 +906,22 @@
 
  function buildStaffRows(form){
   const target=getTargetStaffForForm(form);
+  const exempted=new Set(Array.isArray(form.exemptedUserIds)?form.exemptedUserIds:[]);
   const questions=Array.isArray(form.questions)?form.questions:[];
   const reqQuestions=questions.filter(q=>q.required!==false);
   const respByStaff=new Map((form.responses||[]).map(r=>[r.staffId,r]));
-  return target.map(u=>{
+  const combined=target.slice();
+  // Keep previously-targeted staff who were exempted after publish visible
+  exempted.forEach(exId=>{
+   if(!combined.some(u=>u.id===exId)){
+    const u=hrdStaff.find(s=>s.id===exId);
+    if(u)combined.push(u);
+   }
+  });
+  return combined.map(u=>{
    const resp=respByStaff.get(u.id)||null;
-   const status=respStatus(resp);
+   const isEx=exempted.has(u.id);
+   const status=isEx?"dibebaskan":respStatus(resp);
    const answeredCount=resp?questions.filter(q=>{
     const a=(resp.answers||[]).find(item=>item.questionId===q.id);
     return isNonEmptyAnswer(a);
@@ -580,6 +937,7 @@
     username:u.username||"-",
     division:u.division||"-",
     resp,
+    isExempted:isEx,
     status,
     answeredCount,
     totalQuestions:questions.length,
@@ -633,9 +991,16 @@
     historyHtml=(r.startedAt?'<div>Mulai: '+esc(fmtDate(r.startedAt))+'</div>':'')+'<div>Diperbarui: '+esc(fmtDate(r.updatedAt))+'</div>';
    }
    const pct=Math.round(row.progressRatio*100);
-   const statusBadge=row.status==="selesai"?'<span class="eval-q-status selesai">SELESAI</span>':row.status==="proses"?'<span class="eval-q-status proses">PROSES</span>':'<span class="eval-q-status belum">BELUM</span>';
+   const statusBadge=row.status==="selesai"
+    ?'<span class="eval-q-status selesai">SELESAI</span>'
+    :row.status==="proses"
+     ?'<span class="eval-q-status proses">PROSES</span>'
+     :row.status==="dibebaskan"
+      ?'<span class="eval-q-status dibebaskan">DIBEBASKAN</span>'
+      :'<span class="eval-q-status belum">BELUM</span>';
    const fillCls=row.status==="selesai"?"is-selesai":row.status==="proses"?"is-proses":"";
    const hasResp=Boolean(r);
+   const exemptBtn=row.status==="selesai"?"":'<button type="button" class="btn btn-outline eval-row-exempt" data-next="'+(row.isExempted?"false":"true")+'" title="'+(row.isExempted?"Kembalikan kewajiban evaluasi":"Bebaskan dari kewajiban")+'">'+(row.isExempted?'<i class="fa-solid fa-user-check"></i>':'<i class="fa-solid fa-user-slash"></i>')+'</button>';
    return '<tr data-staff-id="'+esc(row.staffId)+'" data-resp-id="'+(r?esc(r.id):"")+'">'+
     '<td>'+num+'</td>'+
     '<td><div class="eval-q-staff-name">'+esc(row.name)+'</div></td>'+
@@ -646,6 +1011,7 @@
     '<td>'+statusBadge+'</td>'+
     '<td><div class="eval-q-table-actions">'+
      '<button type="button" class="btn btn-outline eval-row-review"'+(hasResp?'':' disabled title="Belum ada jawaban"')+'><i class="fa-solid fa-eye"></i> Review</button>'+
+     exemptBtn+
      '<button type="button" class="btn btn-danger eval-row-delete"'+(hasResp?'':' disabled title="Belum ada jawaban"')+' aria-label="Hapus jawaban staf"><i class="fa-solid fa-trash"></i></button>'+
     '</div></td>'+
    '</tr>';
@@ -653,7 +1019,7 @@
 
   container.innerHTML=
    '<div class="complaint-table-meta"><span>Menampilkan <strong>'+(start+1)+'–'+end+'</strong> dari <strong>'+rows.length+'</strong> staf</span><span>Halaman '+staffState.page+' / '+totalPages+'</span></div>'+
-   '<div class="table-wrapper"><table class="eval-q-staff-table"><thead><tr><th style="width:48px;">No.</th><th>Nama Staf</th><th>NIM</th><th>Divisi</th><th>Riwayat Pengisian</th><th>Terisi</th><th>Status</th><th style="width:152px;">Aksi</th></tr></thead><tbody>'+tbody+'</tbody></table></div>'+
+   '<div class="table-wrapper"><table class="eval-q-staff-table"><thead><tr><th style="width:44px;">No.</th><th>Nama Staf</th><th>NIM</th><th>Divisi</th><th>Riwayat Pengisian</th><th>Terisi</th><th>Status</th><th style="width:186px;">Aksi</th></tr></thead><tbody>'+tbody+'</tbody></table></div>'+
    (totalPages>1?'<div class="complaint-pagination"><span style="font-size:12px;color:#64748b;">Total '+rows.length+' staf</span><div class="complaint-pagination-btns"><button type="button" class="btn btn-outline" id="evalStaffPrev"'+(staffState.page<=1?" disabled":"")+'>&laquo; Sebelumnya</button><button type="button" class="btn btn-outline" id="evalStaffNext"'+(staffState.page>=totalPages?" disabled":"")+'>Berikutnya &raquo;</button></div></div>':'');
 
   $("evalStaffPrev")?.addEventListener("click",()=>{staffState.page--;renderStaffProgressTable(form);});
@@ -661,6 +1027,20 @@
   container.querySelectorAll(".eval-row-review").forEach(btn=>btn.addEventListener("click",()=>{
    const sid=btn.closest("tr")?.dataset.staffId;
    if(sid){activeReviewStaffId=sid;renderHrdReviewPage(form,sid);}
+  }));
+  container.querySelectorAll(".eval-row-exempt").forEach(btn=>btn.addEventListener("click",async()=>{
+   const sid=btn.closest("tr")?.dataset.staffId;
+   const nextEx=btn.dataset.next==="true";
+   if(!sid)return;
+   const msg=nextEx?"Bebaskan staf ini dari kewajiban evaluasi ini? Riwayat jawaban tidak akan dihapus.":"Kembalikan kewajiban evaluasi untuk staf ini?";
+   if(!confirm(msg))return;
+   btn.disabled=true;
+   try{
+    const res=await cloudPost("exemptEvaluationStaff",{formId:form.id,staffId:sid,exempted:nextEx},1);
+    if(!res?.ok)throw new Error(res?.error||"Gagal memperbarui status pembebasan.");
+    toast(nextEx?"Staf dibebaskan dari evaluasi ini.":"Staf dikembalikan ke daftar target evaluasi.","success");
+    await loadHrdEvaluations();
+   }catch(e){toast("Gagal memperbarui status: "+friendlyCloudError(e),"error");if(btn.isConnected)btn.disabled=false;}
   }));
   container.querySelectorAll(".eval-row-delete").forEach(btn=>btn.addEventListener("click",async()=>{
    const respId=btn.closest("tr")?.dataset.respId;
@@ -679,10 +1059,13 @@
   const wrap=$("hrdEvalDetailContainer");if(!wrap)return;
   showHrdView("detail");
   const allRows=buildStaffRows(form);
-  const total=allRows.length;
-  const selesai=allRows.filter(r=>r.status==="selesai").length;
-  const proses=allRows.filter(r=>r.status==="proses").length;
-  const belum=allRows.filter(r=>r.status==="belum").length;
+  const activeRows=allRows.filter(r=>!r.isExempted);
+  const total=activeRows.length;
+  const selesai=activeRows.filter(r=>r.status==="selesai").length;
+  const proses=activeRows.filter(r=>r.status==="proses").length;
+  const belum=activeRows.filter(r=>r.status==="belum").length;
+  const dibebaskan=allRows.filter(r=>r.isExempted).length;
+  const pct=total>0?Math.round(selesai/total*100):0;
   const submittedResponses=(form.responses||[]).filter(r=>respStatus(r)==="selesai");
   const questions=Array.isArray(form.questions)?form.questions:[];
   const active=form.status==="active";
@@ -693,30 +1076,33 @@
     '<div class="eval-q-actions">'+
      '<button type="button" class="btn btn-outline" id="evalDetailEdit"><i class="fa-solid fa-pen"></i> Edit</button>'+
      '<button type="button" class="btn btn-secondary" id="evalDetailToggle"><i class="fa-solid '+(active?"fa-lock":"fa-lock-open")+'"></i> '+(active?"Tutup Kuesioner":"Aktifkan Kembali")+'</button>'+
-     '<button type="button" class="btn btn-primary" id="evalDetailExport"><i class="fa-solid fa-file-excel"></i> Simpan Data</button>'+
+     '<button type="button" class="btn btn-outline" id="evalDetailExportAnon"><i class="fa-solid fa-shield-halved"></i> Simpan Anonim</button>'+
+     '<button type="button" class="btn btn-primary" id="evalDetailExport"><i class="fa-solid fa-file-excel"></i> Simpan Individual</button>'+
      '<button type="button" class="btn btn-danger" id="evalDetailDelete"><i class="fa-solid fa-trash"></i> Hapus Evaluasi</button>'+
     '</div></div>'+
    '<section class="section-card">'+
     '<div class="eval-q-card-head"><div>'+
-     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,form.targetUserIds?.length))+'</span><span class="complaint-category">'+questions.length+' Pertanyaan</span><span class="complaint-category">'+selesai+' / '+total+' Selesai</span></div>'+
+     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,form.targetUserIds?.length,form.targetDivisions))+'</span><span class="complaint-category">'+questions.length+' Pertanyaan</span><span class="complaint-category">'+selesai+' / '+total+' Selesai ('+pct+'%)</span></div>'+
      '<h3 style="margin:8px 0 4px;font-size:20px;color:#0f172a;">'+esc(form.title)+'</h3>'+
-     '<div class="eval-q-card-meta"><span>Dibuat '+esc(fmtDate(form.createdAt))+'</span><span>&bull;</span><span>Oleh '+esc(form.creatorName||"HRD")+'</span></div>'+
-    '</div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
+     '<div class="eval-q-card-meta"><span>Oleh '+esc(form.creatorName||"HRD")+'</span><span>&bull;</span><span>Dibuat '+esc(fmtDate(form.createdAt))+'</span>'+(form.publishedAt?'<span>&bull;</span><span>Terbit '+esc(fmtDateOnly(String(form.publishedAt).slice(0,10)))+'</span>':'')+(form.startDate?'<span>&bull;</span><span>Mulai '+esc(fmtDateOnly(form.startDate))+'</span>':'')+(form.closedAt?'<span>&bull;</span><span>Ditutup '+esc(fmtDateOnly(String(form.closedAt).slice(0,10)))+'</span>':'')+'</div>'+
+    '</div>'+formStatusBadgeHtml(form)+'</div>'+
     (form.description?'<p class="eval-q-desc" style="margin-top:12px;">'+esc(form.description)+'</p>':'')+
+    (form.instructions?'<p class="eval-q-instructions" style="margin-top:10px;"><strong>Instruksi Pengisian:</strong> '+esc(form.instructions)+'</p>':'')+
+    (form.expired&&active?'<div class="eval-q-staf-lock-note" style="margin-top:12px;background:#fff7ed;border-color:#fed7aa;color:#9a3412;"><i class="fa-solid fa-clock"></i><span><strong>Tenggat waktu telah berakhir.</strong> Staf tidak lagi terkunci oleh evaluasi ini. Perpanjang tenggat melalui tombol <strong>Edit</strong> atau tutup evaluasi jika sudah selesai.</span></div>':'')+
     '<div class="eval-q-anon-banner" style="margin-top:12px;"><i class="fa-solid fa-user-shield"></i><span><strong>Privasi Hasil Evaluasi:</strong> Seluruh statistik, grafik, dan jawaban esai di bawah ditampilkan secara <strong>anonim</strong> tanpa nama, NIM, maupun divisi responden. Untuk meninjau jawaban individual, gunakan tombol <strong>Review</strong> pada tabel <strong>Daftar Staf dan Riwayat Pengisian</strong> di bagian paling bawah.</span></div>'+
    '</section>'+
    '<section class="eval-q-results-stack">'+questions.map((q,idx)=>renderQuestionResultCard(q,idx,submittedResponses)).join("")+'</section>'+
    '<section class="section-card" id="evalStaffSection">'+
-    '<div class="section-header"><div><h3>Daftar Staf dan Riwayat Pengisian</h3><p>Daftar seluruh staf yang menjadi target evaluasi beserta progres dan riwayat pengisiannya.</p></div><span style="font-size:12px;color:#64748b;">Klik <strong>Review</strong> untuk melihat jawaban setiap staf secara individual.</span></div>'+
+    '<div class="section-header"><div><h3>Daftar Staf dan Riwayat Pengisian</h3><p>Daftar seluruh staf yang menjadi target evaluasi beserta progres dan riwayat pengisiannya'+(dibebaskan?' ('+dibebaskan+' staf berstatus Dibebaskan)':'')+'.</p></div><span style="font-size:12px;color:#64748b;">Klik <strong>Review</strong> untuk melihat jawaban setiap staf secara individual.</span></div>'+
     '<div class="eval-q-staff-stats">'+
-     '<div class="eval-q-stat-card is-total"><span>Total Staf</span><strong>'+total+'</strong><small>Target evaluasi</small></div>'+
+     '<div class="eval-q-stat-card is-total"><span>Total Staf</span><strong>'+total+'</strong><small>'+(dibebaskan?dibebaskan+' dibebaskan':'Target aktif')+'</small></div>'+
      '<div class="eval-q-stat-card is-belum"><span>Belum</span><strong>'+belum+'</strong><small>Belum mengisi</small></div>'+
      '<div class="eval-q-stat-card is-proses"><span>Proses</span><strong>'+proses+'</strong><small>Draft / sebagian</small></div>'+
-     '<div class="eval-q-stat-card is-selesai"><span>Selesai</span><strong>'+selesai+'</strong><small>Terkirim lengkap</small></div>'+
+     '<div class="eval-q-stat-card is-selesai"><span>Selesai</span><strong>'+selesai+'</strong><small>'+pct+'% selesai</small></div>'+
     '</div>'+
     '<div class="eval-q-staff-toolbar">'+
      '<input id="evalStaffSearch" type="search" class="form-control" placeholder="Cari nama staf atau NIM…" value="'+esc(staffState.search)+'">'+
-     '<select id="evalStaffStatusFilter" class="form-control"><option value="all">Semua Status</option><option value="belum">Belum</option><option value="proses">Proses</option><option value="selesai">Selesai</option></select>'+
+     '<select id="evalStaffStatusFilter" class="form-control"><option value="all">Semua Status</option><option value="belum">Belum</option><option value="proses">Proses</option><option value="selesai">Selesai</option><option value="dibebaskan">Dibebaskan</option></select>'+
      '<select id="evalStaffDivFilter" class="form-control"><option value="all">Semua Divisi</option>'+divisions.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join("")+'</select>'+
      '<select id="evalStaffSort" class="form-control"><option value="name_asc">Nama A–Z</option><option value="name_desc">Nama Z–A</option><option value="prog_asc">Progres Terendah</option><option value="prog_desc">Progres Tertinggi</option><option value="time_desc">Pengisian Terbaru</option><option value="time_asc">Pengisian Terlama</option></select>'+
      '<select id="evalStaffPerPage" class="form-control"><option value="10">10 baris</option><option value="25">25 baris</option><option value="50">50 baris</option><option value="all">Semua</option></select>'+
@@ -732,6 +1118,7 @@
   $("evalDetailBack").addEventListener("click",()=>{activeFormId=null;activeReviewStaffId=null;showHrdView("overview");renderHrdEvaluations();});
   $("evalDetailEdit").addEventListener("click",()=>startEditHrdEvaluation(form));
   $("evalDetailToggle").addEventListener("click",()=>toggleFormStatus(form.id,$("evalDetailToggle")));
+  $("evalDetailExportAnon").addEventListener("click",()=>exportEvaluationAnonymousExcel(form));
   $("evalDetailExport").addEventListener("click",()=>exportEvaluationExcel(form));
   $("evalDetailDelete").addEventListener("click",()=>deleteWholeForm(form.id,$("evalDetailDelete")));
 
@@ -1032,6 +1419,7 @@
    const result=await cloudPost("getEvaluationForms",{},1);
    if(!result?.ok)throw new Error(result?.error||"Kuesioner evaluasi tidak dapat dimuat.");
    stafForms=Array.isArray(result.forms)?result.forms:[];
+   syncEvaluationNotifications("STAF",stafForms);
    const pending=Array.isArray(result.mandatoryEvaluations)?result.mandatoryEvaluations:[];
    if(pending.length>0){
     const openingForm=Boolean(opts.openFormId)||activeStafMode==="fill";
@@ -1065,11 +1453,12 @@
   const backHtml='<div class="eval-q-back-bar"><button type="button" class="btn btn-outline" id="stafEvalBackBtn"><i class="fa-solid fa-arrow-left"></i> Kembali ke Daftar Evaluasi</button></div>';
   const headHtml=
    '<div class="eval-q-card-head"><div>'+
-    '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+prog.total+' Pertanyaan</span></div>'+
+    '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,null,form.targetDivisions))+'</span><span class="complaint-category">'+prog.total+' Pertanyaan</span></div>'+
     '<h4 class="eval-q-card-title" style="margin-top:8px;font-size:18px;">'+esc(form.title)+'</h4>'+
     '<span class="eval-q-card-meta">Dari '+esc(form.creatorName||"Admin HRD")+' · '+esc(fmtDate(form.createdAt))+'</span>'+
    '</div>'+statusBadge+'</div>'+
-   (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'');
+   (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
+   (form.instructions?'<p class="eval-q-instructions"><strong>Instruksi:</strong> '+esc(form.instructions)+'</p>':'');
 
   if(activeStafMode==="view"||status==="selesai"){
    const qs=Array.isArray(form.questions)?form.questions:[];
@@ -1089,6 +1478,21 @@
 
   if(form.status==="closed"){
    box.innerHTML=backHtml+'<article class="eval-q-fill-card">'+headHtml+'<div class="complaint-awaiting">Evaluasi ini sudah ditutup oleh HRD.</div></article>';
+   $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
+   return;
+  }
+  if(form.isExempted){
+   box.innerHTML=backHtml+'<article class="eval-q-fill-card">'+headHtml+'<div class="complaint-awaiting">Anda dibebaskan dari kewajiban mengisi evaluasi ini.</div></article>';
+   $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
+   return;
+  }
+  if(form.expired){
+   box.innerHTML=backHtml+'<article class="eval-q-fill-card">'+headHtml+'<div class="complaint-awaiting">Tenggat waktu evaluasi ini telah berakhir.</div></article>';
+   $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
+   return;
+  }
+  if(form.notStarted){
+   box.innerHTML=backHtml+'<article class="eval-q-fill-card">'+headHtml+'<div class="complaint-awaiting">Pengisian evaluasi baru dibuka pada '+esc(fmtDateOnly(form.startDate))+'.</div></article>';
    $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
    return;
   }
@@ -1158,6 +1562,7 @@
      :pendingMandatoryList.filter(p=>p.id!==form.id);
     const fIdx=stafForms.findIndex(f=>f.id===form.id);
     if(fIdx>=0)stafForms[fIdx]={...stafForms[fIdx],myResponse:res.response};
+    notifyApp("eval-staf-done:"+form.id,"Evaluasi berhasil dikirim","Terima kasih, jawaban Anda untuk \""+form.title+"\" telah tersimpan.","attendance","staf-evaluations");
     if(nextPending.length>0){
      setPendingMandatory(nextPending,{showModal:false});
      mandatoryModalDismissedForFill=true;
@@ -1233,16 +1638,25 @@
    if(status==="selesai"){
     footLeft='<small><i class="fa-solid fa-circle-check" style="color:#15803d;"></i> Dikirim '+esc(fmtDate(resp?.submittedAt))+'</small>';
     actionHtml='<button type="button" class="btn btn-outline eval-staf-open-btn" data-mode="view"><i class="fa-solid fa-eye"></i> Lihat Jawaban</button>';
+   }else if(form.isExempted&&status!=="selesai"){
+    footLeft='<small><i class="fa-solid fa-user-check"></i> Anda dibebaskan dari evaluasi ini</small>';
+    actionHtml='<span class="eval-q-status dibebaskan">Dibebaskan</span>';
    }else if(form.status==="closed"){
     footLeft='<small><i class="fa-solid fa-lock"></i> Evaluasi ditutup oleh HRD</small>';
     actionHtml='<span class="eval-q-status closed">Ditutup</span>';
+   }else if(form.expired){
+    footLeft='<small><i class="fa-solid fa-clock" style="color:#c2410c;"></i> Tenggat berakhir '+esc(fmtDateOnly(form.dueDate))+'</small>';
+    actionHtml='<span class="eval-q-status expired">Lewat Tenggat</span>';
+   }else if(form.notStarted){
+    footLeft='<small><i class="fa-regular fa-calendar"></i> Dibuka '+esc(fmtDateOnly(form.startDate))+'</small>';
+    actionHtml='<span class="eval-q-status proses">Terjadwal</span>';
    }else if(status==="proses"){
     footLeft='<small><i class="fa-regular fa-clock" style="color:#b45309;"></i> Diperbarui '+esc(fmtDate(resp?.updatedAt))+'</small>';
     actionHtml='<button type="button" class="btn btn-primary eval-staf-open-btn" data-mode="fill"><i class="fa-solid fa-pen-to-square"></i> Lanjutkan Evaluasi</button>';
    }
    return '<article class="eval-q-card" data-form-id="'+esc(form.id)+'">'+
     '<div class="eval-q-card-head"><div>'+
-     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+prog.total+' Pertanyaan</span></div>'+
+     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,null,form.targetDivisions))+'</span><span class="complaint-category">'+prog.total+' Pertanyaan</span></div>'+
      '<h4 class="eval-q-card-title" style="margin-top:8px;">'+esc(form.title)+'</h4>'+
      '<div class="eval-q-card-meta"><span>Dari '+esc(form.creatorName||"Admin HRD")+'</span><span>&bull;</span><span>'+esc(fmtDateOnly(form.createdAt?String(form.createdAt).slice(0,10):""))+'</span></div>'+
     '</div>'+badge+'</div>'+
