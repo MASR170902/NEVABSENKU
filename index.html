@@ -1424,7 +1424,7 @@ button:disabled { opacity:.6; cursor:not-allowed; transform:none; }
 <link rel="stylesheet" href="staff-evaluation.css?v=1" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="complaints.css?v=4" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="achievements.css?v=3" media="print" data-nev-async-css="1">
-  <link rel="stylesheet" href="evaluations.css?v=4" media="print" data-nev-async-css="1">
+  <link rel="stylesheet" href="evaluations.css?v=5" media="print" data-nev-async-css="1">
   <link rel="stylesheet" href="documents.css?v=1" media="print" data-nev-async-css="1">
 <script>
 document.querySelectorAll("link[data-nev-async-css]").forEach(function(link){
@@ -4451,7 +4451,32 @@ APP
                         <form id="hrdEvalCreateForm" class="eval-q-form" onsubmit="submitHrdEvaluationForm(event)">
                             <div class="eval-q-grid-2">
                                 <div class="form-group"><label for="hrdEvalTitle">Judul Evaluasi</label><input id="hrdEvalTitle" class="form-control" maxlength="160" placeholder="Contoh: Evaluasi Kinerja &amp; Kegiatan Bulan Desember" required></div>
-                                <div class="form-group"><label for="hrdEvalTarget">Target Staf</label><select id="hrdEvalTarget" class="form-control"><option value="ALL">Semua Staf</option><option value="Networking">Divisi Networking</option><option value="Cyber">Divisi Cyber</option><option value="Sysadmin">Divisi Sysadmin</option></select></div>
+                                <div class="form-group"><label for="hrdEvalTarget">Target Staf</label><select id="hrdEvalTarget" class="form-control" onchange="onHrdEvalTargetChange()"><option value="ALL">Semua Staf</option><option value="Networking">Divisi Networking</option><option value="Cyber">Divisi Cyber</option><option value="Sysadmin">Divisi Sysadmin</option><option value="SELECTED">Staf Tertentu…</option></select></div>
+                            </div>
+                            <div id="hrdEvalSpecificStaffWrap" class="eval-q-specific-wrap hidden">
+                                <div class="eval-q-specific-head">
+                                    <span>Pilih Staf Target</span>
+                                    <div style="display:flex;gap:8px;align-items:center;">
+                                        <input id="hrdEvalStaffPickSearch" type="search" class="form-control" placeholder="Cari nama/NIM…" oninput="renderHrdSpecificStaffPicker()" style="max-width:200px;min-height:34px;font-size:12px;">
+                                        <span id="hrdEvalSelectedCount" class="complaint-category" style="white-space:nowrap;flex:0 0 auto;">0 Dipilih</span>
+                                    </div>
+                                </div>
+                                <div id="hrdEvalSpecificStaffList" class="eval-q-specific-list"></div>
+                            </div>
+                            <div class="eval-q-grid-2">
+                                <div class="form-group">
+                                    <label>Kewajiban Pengisian</label>
+                                    <div class="eval-q-mandatory-seg" role="radiogroup" aria-label="Kewajiban Pengisian">
+                                        <label class="eval-q-mandatory-opt"><input type="radio" name="hrdEvalMandatory" value="false" checked onchange="updateHrdMandatoryHint()"> <span><i class="fa-regular fa-circle-check"></i> Tidak Wajib</span></label>
+                                        <label class="eval-q-mandatory-opt is-mandatory"><input type="radio" name="hrdEvalMandatory" value="true" onchange="updateHrdMandatoryHint()"> <span><i class="fa-solid fa-lock"></i> Wajib Diisi</span></label>
+                                    </div>
+                                    <p id="hrdEvalMandatoryHint" class="eval-q-mandatory-hint">Tidak Wajib: Staf dapat mengisi evaluasi tanpa pembatasan akses terhadap fitur lainnya.</p>
+                                </div>
+                                <div class="form-group">
+                                    <label for="hrdEvalDueDate">Tenggat Waktu <small>(opsional)</small></label>
+                                    <input id="hrdEvalDueDate" class="form-control" type="date">
+                                    <small style="font-size:11.5px;color:#64748b;">Dipakai untuk mengurutkan prioritas evaluasi wajib.</small>
+                                </div>
                             </div>
                             <div class="form-group"><label for="hrdEvalDescription">Deskripsi / Instruksi <small>(opsional)</small></label><textarea id="hrdEvalDescription" class="form-control" rows="2" maxlength="1000" placeholder="Tulis petunjuk pengisian untuk staf…"></textarea></div>
                             <div class="eval-q-builder-head">
@@ -4501,10 +4526,11 @@ APP
                 <div class="evaluations-page">
                     <section class="section-card">
                         <div class="section-header">
-                            <div><h3><i class="fa-solid fa-clipboard-list"></i> Kuesioner Evaluasi HRD</h3><p>Isi kuesioner evaluasi yang diberikan oleh HRD.</p></div>
-                            <button type="button" class="btn btn-secondary" onclick="loadStafEvaluations()"><i class="fa-solid fa-rotate"></i> Muat ulang</button>
+                            <div><h3><i class="fa-solid fa-clipboard-list"></i> Kuesioner Evaluasi HRD</h3><p>Daftar evaluasi dari HRD yang ditujukan kepada Anda beserta status dan progres pengisian.</p></div>
+                            <button type="button" class="btn btn-secondary" onclick="loadStafEvaluations()"><i class="fa-solid fa-rotate"></i> Muat Ulang</button>
                         </div>
-                        <div id="stafEvalList" class="complaint-list" aria-live="polite"><div class="complaint-empty">Memuat kuesioner evaluasi…</div></div>
+                        <div id="stafEvalSummary" class="eval-q-staf-summary" aria-live="polite"></div>
+                        <div id="stafEvalList" class="eval-q-list-grid" aria-live="polite"><div class="complaint-empty">Memuat kuesioner evaluasi…</div></div>
                     </section>
                 </div>
             </section>
@@ -5245,6 +5271,8 @@ function logout(){
         }
     }catch(e){}
     currentUser=null;
+    if(typeof window.NEVMandatoryEval?.clear==="function") window.NEVMandatoryEval.clear();
+    window.__nevInitialMandatory=[];
     toggleSidebar(false);
     if(typeof window.nevNavigationLogout==="function") window.nevNavigationLogout();
     localStorage.removeItem("nev_current_user");
@@ -5359,6 +5387,12 @@ function showPage(page){
 
     if(!allowed[currentUser.role] || !allowed[currentUser.role].includes(page)){
         toast("Anda tidak memiliki akses ke halaman ini.", "error");
+        return;
+    }
+
+    if(currentUser.role==="STAF" && typeof window.NEVMandatoryEval?.isLocked==="function" && window.NEVMandatoryEval.isLocked() && page!=="staf-evaluations"){
+        toast("Selesaikan evaluasi wajib terlebih dahulu untuk mengakses fitur lainnya.", "error");
+        if(typeof window.NEVMandatoryEval.ensureModal==="function") window.NEVMandatoryEval.ensureModal();
         return;
     }
 
@@ -9365,7 +9399,7 @@ function consumePendingAttendance(){
 <script defer src="staff-evaluation.js?v=1"></script>
 
 <!-- File tambahan: sinkronisasi terpusat ke backend MariaDB -->
-<script defer src="cloud-sync.js?v=6"></script>
+<script defer src="cloud-sync.js?v=7"></script>
 
 <!-- File tambahan: Surat Peringatan (SP) dari HRD ke staf / Koor KP -->
 <script defer src="sp-warning.js?v=2"></script>
@@ -9375,7 +9409,7 @@ function consumePendingAttendance(){
 <script defer src="complaints.js?v=6"></script>
 <script defer src="aspirations.js?v=5"></script>
 <script defer src="achievements.js?v=5"></script>
-<script defer src="evaluations.js?v=4"></script>
+<script defer src="evaluations.js?v=5"></script>
 
 </body>
 </html>

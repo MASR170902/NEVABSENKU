@@ -46,6 +46,9 @@ const { app, setPoolForTest, hashPassword } = serverMod;
   assert.match(evalJs, /window\.loadStafEvaluations/);
   assert.match(evalJs, /eval-q-opt-input/);
   assert.match(evalJs, /eval-q-pie-svg/);
+  assert.match(evalJs, /window\.NEVMandatoryEval/);
+  assert.match(evalJs, /mandatoryEvalModal/);
+  assert.match(evalJs, /evalCompleteModal/);
   assert.match(staffMobileJs, /page:"staf-evaluations"/);
   assert.match(staffMobileJs, /page:"hrd-evaluations"/);
   console.log("PASS [Schema/Migration/UI]: evaluation tables, UI routes, backup queries, and legacy safety verified.");
@@ -58,6 +61,12 @@ function createMockDbState() {
   return {
     users: new Map(),
     auth_sessions: new Map(),
+    login_attempts: new Map(),
+    app_settings: new Map(),
+    sessions: new Map(),
+    attendance: new Map(),
+    permits: new Map(),
+    warnings: new Map(),
     evaluation_forms: new Map(),
     evaluation_responses: new Map(),
     audit_logs: []
@@ -68,6 +77,12 @@ function cloneState(state) {
   return {
     users: new Map([...state.users.entries()].map(([k, v]) => [k, { ...v }])),
     auth_sessions: new Map([...state.auth_sessions.entries()].map(([k, v]) => [k, { ...v }])),
+    login_attempts: new Map([...state.login_attempts.entries()].map(([k, v]) => [k, { ...v }])),
+    app_settings: new Map([...state.app_settings.entries()].map(([k, v]) => [k, { ...v }])),
+    sessions: new Map([...state.sessions.entries()].map(([k, v]) => [k, { ...v }])),
+    attendance: new Map([...state.attendance.entries()].map(([k, v]) => [k, { ...v }])),
+    permits: new Map([...state.permits.entries()].map(([k, v]) => [k, { ...v }])),
+    warnings: new Map([...state.warnings.entries()].map(([k, v]) => [k, { ...v }])),
     evaluation_forms: new Map([...state.evaluation_forms.entries()].map(([k, v]) => [k, { ...v }])),
     evaluation_responses: new Map([...state.evaluation_responses.entries()].map(([k, v]) => [k, { ...v }])),
     audit_logs: state.audit_logs.slice()
@@ -80,6 +95,22 @@ function createMockPool(rootState) {
 
     if (q === "SELECT 1" || q.startsWith("CREATE TABLE IF NOT EXISTS")) return [[{ 1: 1 }], []];
 
+    if (q.startsWith("SELECT failures, locked_until FROM login_attempts WHERE username_key =")) {
+      const row = state.login_attempts.get(params[0]);
+      return [row ? [row] : [], []];
+    }
+    if (q.startsWith("DELETE FROM login_attempts WHERE username_key =")) {
+      state.login_attempts.delete(params[0]);
+      return [{ affectedRows: 1 }, []];
+    }
+    if (q.startsWith("SELECT id, name, username, username_key, password_hash, role, division FROM users WHERE username_key =")) {
+      const match = [...state.users.values()].find(u => u.username_key === params[0]);
+      return [match ? [match] : [], []];
+    }
+    if (q.startsWith("SELECT payload FROM app_settings WHERE id =")) {
+      const row = state.app_settings.get(params[0]);
+      return [row ? [{ payload: row.payload }] : [], []];
+    }
     if (q.startsWith("SELECT u.*, s.password_fingerprint, s.expires_at FROM auth_sessions s JOIN users u")) {
       const sess = state.auth_sessions.get(params[0]);
       if (!sess) return [[], []];
@@ -104,6 +135,10 @@ function createMockPool(rootState) {
       }
       return [{ affectedRows: 1 }, []];
     }
+    if (q.startsWith("DELETE FROM auth_sessions WHERE token_hash =")) {
+      state.auth_sessions.delete(params[0]);
+      return [{ affectedRows: 1 }, []];
+    }
 
     const selectByIdMatch = q.match(/^SELECT payload FROM (\w+) WHERE id = \?(?: FOR UPDATE)?$/);
     if (selectByIdMatch) {
@@ -124,6 +159,10 @@ function createMockPool(rootState) {
         return [{ affectedRows: 1 }, []];
       }
       const row = Object.fromEntries(cols.map((c, i) => [c, params[i]]));
+      if (table === "auth_sessions") {
+        state.auth_sessions.set(row.token_hash, { ...row, expires_at: new Date(Date.now() + 86400_000) });
+        return [{ affectedRows: 1 }, []];
+      }
       if (table === "evaluation_responses" && !q.includes("ON DUPLICATE KEY UPDATE")) {
         const dupReq = row.request_id && [...state.evaluation_responses.values()].find(r => r.request_id === row.request_id);
         const dupPair = [...state.evaluation_responses.values()].find(r => r.form_id === row.form_id && r.staff_id === row.staff_id);
@@ -133,7 +172,7 @@ function createMockPool(rootState) {
           throw err;
         }
       }
-      state[table].set(row.id, row);
+      state[table].set(row.id || row.token_hash || row.username_key, row);
       return [{ affectedRows: 1 }, []];
     }
 
@@ -482,6 +521,131 @@ try {
     assert.ok(logs.some(l => l.action === expectedAction), `Audit log must record ${expectedAction}`);
   }
   console.log("PASS [HRD Edit, Draft->Submit, Counts & Cleanup]: edit, draft tracking, upgrade, close/reopen, response counts, cascade delete, and audit logs verified.");
+
+  /* =========================================================
+     6. MANDATORY EVALUATIONS, SELECTED STAFF, PRIORITY & LOCK
+  ========================================================= */
+  // Validate SELECTED requires non-empty valid targetUserIds
+  assert.equal((await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Target Kosong",
+    targetDivision: "SELECTED",
+    targetUserIds: [],
+    mandatory: true,
+    questions: [{ id: "q1", label: "Bagaimana?", type: "scale", required: true }]
+  })).status, 400, "SELECTED without targetUserIds must be rejected");
+
+  assert.equal((await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Tanggal Tidak Valid",
+    targetDivision: "ALL",
+    mandatory: true,
+    dueDate: "2026-13-99",
+    questions: [{ id: "q1", label: "Bagaimana?", type: "scale", required: true }]
+  })).status, 400, "Invalid dueDate must be rejected");
+
+  // Create two mandatory evaluations targeting ONLY stafNet (via SELECTED and later deadline / earlier deadline)
+  const mandLaterRes = await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Evaluasi Wajib Later",
+    targetDivision: "SELECTED",
+    targetUserIds: [stafNet.id],
+    mandatory: true,
+    dueDate: "2026-12-31",
+    questions: [{ id: "qm1", label: "Penilaian kinerja?", type: "scale", required: true }]
+  });
+  assert.equal(mandLaterRes.status, 200);
+  const mandLater = mandLaterRes.body.form;
+  assert.equal(mandLater.mandatory, true);
+  assert.equal(mandLater.dueDate, "2026-12-31");
+  assert.deepEqual(mandLater.targetUserIds, [stafNet.id]);
+
+  const mandSoonRes = await callApi("createEvaluationForm", TOKENS.hrd, {
+    title: "Evaluasi Wajib Urgent",
+    targetDivision: "Networking",
+    mandatory: true,
+    dueDate: "2026-12-27",
+    questions: [{ id: "qm2", label: "Kedisiplinan minggu ini?", type: "scale", required: true }]
+  });
+  assert.equal(mandSoonRes.status, 200);
+  const mandSoon = mandSoonRes.body.form;
+
+  // Non-targeted STAF (Cyber) must NOT be locked and must NOT see SELECTED/Networking mandatory forms
+  const cyberPending = await callApi("getPendingMandatoryEvaluations", TOKENS.stafCyber);
+  assert.equal(cyberPending.status, 200);
+  assert.equal(cyberPending.body.mandatoryEvaluations.length, 0, "Cyber STAF must NOT be locked");
+  assert.equal((await callApi("getAll", TOKENS.stafCyber)).status, 200, "Cyber STAF must retain full access");
+
+  // Targeted STAF (Networking) IS locked -> login returns all: null + priority-sorted mandatoryEvaluations
+  const netLoginRes = await callApi("login", "", { username: stafNet.username, password: "TestPass123", role: "STAF" });
+  assert.equal(netLoginRes.status, 200);
+  assert.equal(netLoginRes.body.ok, true);
+  assert.equal(netLoginRes.body.all, null, "Locked STAF login must NOT expose dashboard data");
+  assert.equal(netLoginRes.body.mandatoryEvaluations.length, 2);
+  assert.equal(netLoginRes.body.mandatoryEvaluations[0].id, mandSoon.id, "Earliest dueDate must be first priority");
+  assert.equal(netLoginRes.body.mandatoryEvaluations[1].id, mandLater.id);
+  const netFreshToken = netLoginRes.body.authToken;
+
+  // Backend 403 guard blocks protected actions for locked STAF
+  for (const blockedAction of ["getAll", "addPermit", "getComplaints", "addAttendance"]) {
+    const blocked = await callApi(blockedAction, netFreshToken, {});
+    assert.equal(blocked.status, 403, `${blockedAction} must return 403 while mandatory eval is pending`);
+    assert.equal(blocked.body.mandatoryEvaluationRequired, true);
+    assert.equal(blocked.body.pendingEvaluations.length, 2);
+  }
+
+  // Allowed actions still succeed while locked
+  const netForms = await callApi("getEvaluationForms", netFreshToken);
+  assert.equal(netForms.status, 200);
+  assert.equal(netForms.body.mandatoryEvaluations.length, 2);
+
+  // Draft keeps STAF locked and updates status to "proses"
+  const draftMand = await callApi("saveEvaluationDraft", netFreshToken, {
+    formId: mandSoon.id,
+    answers: [{ questionId: "qm2", value: 4 }]
+  });
+  assert.equal(draftMand.status, 200);
+  const stillLocked = await callApi("getPendingMandatoryEvaluations", netFreshToken);
+  assert.equal(stillLocked.body.mandatoryEvaluations.length, 2, "Draft must NOT unlock mandatory evaluation");
+  assert.equal(stillLocked.body.mandatoryEvaluations[0].myStatus, "proses");
+  assert.equal(stillLocked.body.mandatoryEvaluations[0].answeredCount, 1);
+
+  // Submitting 1st mandatory reduces pending to 1 and stays locked
+  const subMand1 = await callApi("submitEvaluationResponse", netFreshToken, {
+    requestId: "REQ-MAND-1",
+    formId: mandSoon.id,
+    answers: [{ questionId: "qm2", value: 5 }]
+  });
+  assert.equal(subMand1.status, 200);
+  assert.equal(subMand1.body.mandatoryEvaluations.length, 1);
+  assert.equal(subMand1.body.mandatoryEvaluations[0].id, mandLater.id);
+  assert.equal((await callApi("getAll", netFreshToken)).status, 403, "Must remain locked until ALL mandatory evals are submitted");
+
+  // HRD closing the 2nd mandatory OR turning off mandatory unlocks STAF immediately
+  assert.equal((await callApi("updateEvaluationFormStatus", TOKENS.hrd, { formId: mandLater.id, status: "closed" })).status, 200);
+  assert.equal((await callApi("getPendingMandatoryEvaluations", netFreshToken)).body.mandatoryEvaluations.length, 0);
+  assert.equal((await callApi("getAll", netFreshToken)).status, 200, "Closing mandatory form must unlock STAF");
+  // Closed history still visible to targeted STAF
+  const netHistory = await callApi("getEvaluationForms", netFreshToken);
+  assert.ok(netHistory.body.forms.some(f => f.id === mandLater.id && f.status === "closed"), "Targeted STAF must still see closed evaluation history");
+
+  // Reopen & turn mandatory=false -> must NOT re-lock
+  assert.equal((await callApi("updateEvaluationFormStatus", TOKENS.hrd, { formId: mandLater.id, status: "active" })).status, 200);
+  assert.equal((await callApi("getAll", netFreshToken)).status, 403, "Reopening active mandatory form re-locks STAF");
+  assert.equal((await callApi("updateEvaluationForm", TOKENS.hrd, {
+    formId: mandLater.id,
+    title: "Evaluasi Opsional Kini",
+    description: "",
+    targetDivision: "SELECTED",
+    targetUserIds: [stafNet.id],
+    mandatory: false,
+    dueDate: "2026-12-31",
+    questions: mandLater.questions
+  })).status, 200);
+  assert.equal((await callApi("getAll", netFreshToken)).status, 200, "Setting mandatory=false must unlock STAF");
+
+  // Cleanup mandatory test forms & logout works
+  assert.equal((await callApi("logout", netFreshToken)).status, 200);
+  assert.equal((await callApi("deleteEvaluationForm", TOKENS.hrd, { formId: mandSoon.id })).status, 200);
+  assert.equal((await callApi("deleteEvaluationForm", TOKENS.hrd, { formId: mandLater.id })).status, 200);
+  console.log("PASS [Mandatory Evaluations & Lock]: SELECTED targets, dueDate priority, login all:null, 403 guard, draft lock, auto-unlock on submit/close/optional verified.");
 } finally {
   server.close();
   if (mariadbPool) await mariadbPool.end();

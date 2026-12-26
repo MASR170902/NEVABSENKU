@@ -553,6 +553,16 @@ async function cloudPost(action, data, retries){
                     e.fatal = true;
                     throw e;
                 }
+                if(json && json.mandatoryEvaluationRequired){
+                    const e = new Error(json.error || "Selesaikan evaluasi wajib terlebih dahulu.");
+                    e.mandatoryEvaluationRequired = true;
+                    e.pendingEvaluations = Array.isArray(json.pendingEvaluations) ? json.pendingEvaluations : [];
+                    e.fatal = true;
+                    if(typeof window.NEVMandatoryEval?.handleBlocked === "function"){
+                        window.NEVMandatoryEval.handleBlocked(e.pendingEvaluations);
+                    }
+                    throw e;
+                }
                 if(!json || !json.ok){
                     const message=(json && json.error) || (res.status ? "HTTP "+res.status : "Server menolak permintaan.");
                     const e = new Error(message);
@@ -785,6 +795,17 @@ async function fetchCloudAll(){
                 handleSessionExpired(parsed.error||"Sesi login kedaluwarsa. Silakan login kembali.");
                 throw new Error(parsed.error||"Sesi login kedaluwarsa.");
             }
+            if(parsed && parsed.mandatoryEvaluationRequired){
+                const pending=Array.isArray(parsed.pendingEvaluations)?parsed.pendingEvaluations:[];
+                window.__nevInitialMandatory=pending;
+                if(typeof window.NEVMandatoryEval?.handleBlocked==="function"){
+                    window.NEVMandatoryEval.handleBlocked(pending);
+                }
+                const e=new Error(parsed.error||"Selesaikan evaluasi wajib terlebih dahulu.");
+                e.mandatoryEvaluationRequired=true;
+                e.fatal=true;
+                throw e;
+            }
             if(!parsed || !parsed.ok){
                 const e=new Error((parsed&&parsed.error)||("HTTP "+(res.status||"?")));
                 if(res.status===429 || res.status>=500 || isTransientCloudError(e))e.retryable=true;
@@ -925,7 +946,16 @@ window.login = async function(event){
         updateCloudBadge();
 
         // Server kini mengirim data awal bersama respons login: tidak perlu request getAll kedua.
-        if(result.all && result.all.ok){
+        const loginMandatory = Array.isArray(result.mandatoryEvaluations) ? result.mandatoryEvaluations : [];
+        if(currentUser.role==="STAF" && loginMandatory.length > 0){
+            window.__nevInitialMandatory = loginMandatory;
+            if(typeof window.NEVMandatoryEval?.setPending === "function"){
+                window.NEVMandatoryEval.setPending(loginMandatory, { showModal: true });
+            }
+            if(typeof renderAll==="function") renderAll();
+        }else if(result.all && result.all.ok){
+            window.__nevInitialMandatory = [];
+            if(typeof window.NEVMandatoryEval?.clear === "function") window.NEVMandatoryEval.clear();
             applyCloudAll(result.all);
             if(typeof renderAll==="function") renderAll();
             if(cloudUnsynced) flushCloudQueue();
@@ -933,10 +963,10 @@ window.login = async function(event){
             // Server lama (belum diperbarui): ambil data di latar belakang agar tombol login tidak menunggu.
             fetchCloudAll().then(ok=>{
                 if(ok && typeof renderAll==="function") renderAll();
-                else if(!ok) toast("Login berhasil, sinkron data tertunda. Ketuk status Cloud.","error");
+                else if(!ok && !window.NEVMandatoryEval?.isLocked?.()) toast("Login berhasil, sinkron data tertunda. Ketuk status Cloud.","error");
             });
         }
-        if(typeof consumePendingAttendance==="function") consumePendingAttendance();
+        if(typeof consumePendingAttendance==="function" && !(currentUser.role==="STAF" && loginMandatory.length > 0)) consumePendingAttendance();
     }catch(err){
         console.error("Login error:",err);
         toast("Login gagal: "+friendlyCloudError(err),"error");

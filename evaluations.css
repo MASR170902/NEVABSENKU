@@ -166,3 +166,79 @@
  .eval-q-chart-body{justify-content:center}
  .eval-q-bar-list{min-width:100%}
 }
+
+/* HRD Mandatory Controls & Specific Staff Picker */
+.eval-q-mandatory-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.eval-q-mandatory-opt{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:8px 12px;border:1px solid #d5dce6;border-radius:11px;background:#fff;cursor:pointer;font-size:13px;font-weight:700;color:#334155}
+.eval-q-mandatory-opt input{accent-color:#b80710;cursor:pointer}
+.eval-q-mandatory-opt:has(input:checked){border-color:#0f172a;background:#f1f5f9;color:#0f172a}
+.eval-q-mandatory-opt.is-mandatory:has(input:checked){border-color:#b80710;background:#fef2f2;color:#b80710}
+.eval-q-mandatory-hint{margin:6px 0 0;font-size:11.5px;color:#64748b;line-height:1.45}
+.eval-q-specific-wrap{border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#f8fafc;display:grid;gap:10px}
+.eval-q-specific-wrap.hidden{display:none!important}
+.eval-q-specific-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;font-weight:800;color:#1e293b}
+.eval-q-specific-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;max-height:210px;overflow-y:auto;padding-right:4px}
+.eval-q-specific-item{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;cursor:pointer;font-size:12.5px;color:#1e293b}
+.eval-q-specific-item input{margin-top:2px;accent-color:#b80710}
+.eval-q-specific-item small{display:block;color:#64748b;font-size:11px;margin-top:1px}
+.eval-q-badge-mandatory{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11px;font-weight:800;white-space:nowrap}
+.eval-q-badge-optional{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:700;white-space:nowrap}
+.eval-q-badge-due{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:11px;font-weight:700;white-space:nowrap}
+
+/* STAF Evaluation Summary Cards */
+.eval-q-staf-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 16px}
+.eval-q-staf-retry{padding:12px 14px;border-radius:11px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+/* Blocking Mandatory Evaluation Modal */
+.mandatory-eval-backdrop{position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.64);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:18px;overflow-y:auto}
+.mandatory-eval-card{width:100%;max-width:460px;max-height:90dvh;overflow-y:auto;background:#fff;border-radius:20px;box-shadow:0 24px 64px rgba(15,23,42,.32);padding:26px 24px 22px;display:grid;gap:14px;text-align:center}
+.mandatory-eval-icon{width:58px;height:58px;margin:0 auto;border-radius:16px;background:#fef2f2;border:1px solid #fecaca;color:#b80710;display:grid;place-items:center;font-size:26px}
+.mandatory-eval-card h2{margin:0;font-size:21px;font-weight:800;color:#0f172a;line-height:1.25}
+.mandatory-eval-desc{margin:0;font-size:13.5px;color:#475569;line-height:1.55}
+.mandatory-eval-count{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0 auto;padding:5px 12px;border-radius:999px;background:#fff7ed;border:1px solid #fed7aa;color:#c2410c;font-size:12px;font-weight:800}
+.mandatory-eval-info{text-align:left;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:14px;display:grid;gap:9px}
+.mandatory-eval-info-title{font-size:14.5px;font-weight:800;color:#0f172a;line-height:1.35;overflow-wrap:anywhere}
+.mandatory-eval-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mandatory-eval-meta-item{display:grid;gap:2px}
+.mandatory-eval-meta-item span{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;color:#64748b}
+.mandatory-eval-meta-item strong{font-size:12.5px;font-weight:700;color:#1e293b;overflow-wrap:anywhere}
+.mandatory-eval-cta{width:100%;min-height:46px;font-size:14px;font-weight:800;letter-spacing:.02em}
+.mandatory-eval-logout{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:transparent;color:#64748b;font-size:12.5px;font-weight:700;cursor:pointer;padding:6px 10px;margin:0 auto}
+.mandatory-eval-logout:hover{color:#b80710;text-decoration:underline}
+.mandatory-eval-foot{margin:0;font-size:11.5px;color:#94a3b8;line-height:1.4}
+
+/* Success Modal Icon */
+.mandatory-eval-icon.is-success{background:#f0fdf4;border-color:#bbf7d0;color:#15803d}
+
+/* App Lock State: sidebar & bottom nav dimmed/blocked except Keluar & Evaluasi */
+body.nev-mandatory-locked .sidebar-menu .menu-item:not([data-page="staf-evaluations"]),
+body.nev-mandatory-locked #nevBottomNav .nev-nav-item:not([data-page="staf-evaluations"]),
+body.nev-mandatory-locked .staff-bottom-nav button:not([data-page="staf-evaluations"]),
+body.nev-mandatory-locked .staff-mobile-bottom-nav button:not([data-page="staf-evaluations"]),
+body.nev-mandatory-locked .mobile-bottom-nav button:not([data-page="staf-evaluations"]),
+body.nev-mandatory-locked .mobile-nav-item:not([data-page="staf-evaluations"]),
+body.nev-mandatory-locked .notif-btn,
+body.nev-mandatory-locked #notifBtn,
+body.nev-mandatory-locked .topbar-notif-btn{
+ opacity:.45;pointer-events:none;filter:grayscale(.4);
+}
+body.nev-mandatory-locked .staff-more-backdrop,
+body.nev-mandatory-locked #staffMoreSheet,
+body.nev-mandatory-locked #nevSidebarScrim{display:none!important}
+body.nev-mandatory-locked .sidebar .logout-btn,
+body.nev-mandatory-locked .btn-logout{pointer-events:auto!important;opacity:1!important}
+.eval-q-staf-field-readonly{display:grid;gap:10px}
+.eval-q-prog-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#475569}
+.eval-q-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #f1f5f9}
+.eval-q-card-foot small{font-size:12px;color:#64748b}
+.eval-q-fill-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:18px;display:grid;gap:14px}
+.eval-q-staf-status-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.eval-q-staf-lock-note{display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:11px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12.5px;line-height:1.45}
+.eval-q-staf-lock-note i{margin-top:2px;flex:0 0 auto}
+
+@media(max-width:720px){
+ .eval-q-staf-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #page-staf-evaluations .section-header>div:first-child{padding-right:48px}
+ .mandatory-eval-card{padding:22px 18px 18px;border-radius:18px}
+ .mandatory-eval-meta-grid{grid-template-columns:minmax(0,1fr)}
+}

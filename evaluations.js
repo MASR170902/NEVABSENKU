@@ -11,16 +11,38 @@
  let editingFormId=null;
  let activeFormId=null;
  let activeReviewStaffId=null;
+ let activeStafFormId=null;
+ let activeStafMode="list"; // "list" | "fill" | "view"
+ let selectedTargetUserIds=new Set();
+ let pendingMandatoryList=[];
+ let mandatoryModalDismissedForFill=false;
  let staffState={search:"",status:"all",division:"all",sort:"name_asc",page:1,perPage:10};
  const expandedEssays=new Set();
 
+ function fmtDateOnly(value){
+  if(!value)return "-";
+  const d=new Date(value+"T12:00:00+07:00");
+  if(!Number.isFinite(d.getTime()))return value;
+  return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeZone:"Asia/Jakarta"}).format(d);
+ }
+ function targetLabel(div,count){
+  if(div==="SELECTED")return count?"Staf Tertentu ("+count+")":"Staf Tertentu";
+  return !div||div==="ALL"?"Semua Staf":"Divisi "+div;
+ }
+ function mandatoryBadgeHtml(form){
+  return form?.mandatory
+   ?'<span class="eval-q-badge-mandatory"><i class="fa-solid fa-lock"></i> Wajib Diisi</span>'
+   :'<span class="eval-q-badge-optional">Tidak Wajib</span>';
+ }
+ function dueDateBadgeHtml(form){
+  return form?.dueDate?'<span class="eval-q-badge-due"><i class="fa-regular fa-calendar"></i> Tenggat: '+esc(fmtDateOnly(form.dueDate))+'</span>':"";
+ }
  function fmtDate(value){
   if(!value)return "-";
   const date=new Date(value);
   if(!Number.isFinite(date.getTime()))return "-";
   return new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"}).format(date);
  }
- function targetLabel(div){return !div||div==="ALL"?"Semua Staf":"Divisi "+div;}
  function typeLabel(type){
   if(type==="scale")return "Skala 1–5";
   if(type==="choice")return "Pilihan Ganda";
@@ -41,6 +63,10 @@
   return ans&&ans.value!==null&&ans.value!==undefined&&String(ans.value).trim()!=="";
  }
  function getTargetStaffForForm(form){
+  if(form.targetDivision==="SELECTED"&&Array.isArray(form.targetUserIds)){
+   const idSet=new Set(form.targetUserIds);
+   return hrdStaff.filter(u=>idSet.has(u.id));
+  }
   return hrdStaff.filter(u=>!form.targetDivision||form.targetDivision==="ALL"||u.division===form.targetDivision);
  }
  function syncTargetDivisionOptions(){
@@ -50,9 +76,39 @@
   const divs=new Set(["Networking","Cyber","Sysadmin"]);
   hrdStaff.forEach(u=>{if(u.division)divs.add(String(u.division));});
   sel.innerHTML='<option value="ALL">Semua Staf</option>'+
-   [...divs].sort((a,b)=>a.localeCompare(b)).map(d=>'<option value="'+esc(d)+'">Divisi '+esc(d)+'</option>').join("");
+   [...divs].sort((a,b)=>a.localeCompare(b)).map(d=>'<option value="'+esc(d)+'">Divisi '+esc(d)+'</option>').join("")+
+   '<option value="SELECTED">Staf Tertentu…</option>';
   if([...sel.options].some(o=>o.value===current))sel.value=current;
+  window.onHrdEvalTargetChange();
  }
+ window.onHrdEvalTargetChange=function(){
+  const sel=$("hrdEvalTarget"),wrap=$("hrdEvalSpecificStaffWrap");
+  if(!sel||!wrap)return;
+  const show=sel.value==="SELECTED";
+  wrap.classList.toggle("hidden",!show);
+  if(show)window.renderHrdSpecificStaffPicker();
+ };
+ window.renderHrdSpecificStaffPicker=function(){
+  const list=$("hrdEvalSpecificStaffList"),count=$("hrdEvalSelectedCount");
+  if(!list)return;
+  const q=String($("hrdEvalStaffPickSearch")?.value||"").trim().toLowerCase();
+  const rows=hrdStaff.filter(u=>!q||String(u.name||"").toLowerCase().includes(q)||String(u.username||"").toLowerCase().includes(q));
+  if(count)count.textContent=selectedTargetUserIds.size+" Dipilih";
+  list.innerHTML=rows.length
+   ?rows.map(u=>'<label class="eval-q-specific-item"><input type="checkbox" value="'+esc(u.id)+'"'+(selectedTargetUserIds.has(u.id)?" checked":"")+'><span><strong>'+esc(u.name)+'</strong><small>'+esc(u.username||"-")+' · '+esc(u.division||"-")+'</small></span></label>').join("")
+   :'<div style="grid-column:1/-1;color:#64748b;font-size:12px;">Tidak ada staf ditemukan.</div>';
+  list.querySelectorAll("input[type=checkbox]").forEach(cb=>cb.addEventListener("change",()=>{
+   if(cb.checked)selectedTargetUserIds.add(cb.value);else selectedTargetUserIds.delete(cb.value);
+   if(count)count.textContent=selectedTargetUserIds.size+" Dipilih";
+  }));
+ };
+ window.updateHrdMandatoryHint=function(){
+  const hint=$("hrdEvalMandatoryHint");if(!hint)return;
+  const checked=document.querySelector('input[name="hrdEvalMandatory"]:checked')?.value==="true";
+  hint.textContent=checked
+   ?"Wajib Diisi: Staf yang menjadi target evaluasi harus menyelesaikan kuesioner sebelum dapat menggunakan fitur NEV Absenku lainnya."
+   :"Tidak Wajib: Staf dapat mengisi evaluasi tanpa pembatasan akses terhadap fitur lainnya.";
+ };
  function showHrdView(view){
   const builder=$("hrdEvalBuilderSection");
   const overview=$("hrdEvalOverviewSection");
@@ -148,12 +204,18 @@
  }
  function resetHrdBuilder(){
   editingFormId=null;
+  selectedTargetUserIds=new Set();
   const title=$("hrdEvalBuilderTitle"),sub=$("hrdEvalBuilderSubtitle"),cancelBtn=$("hrdEvalCancelEditBtn"),submitBtn=$("hrdEvalSubmitBtn");
   if(title)title.innerHTML='<i class="fa-solid fa-clipboard-list"></i> Buat Kuesioner Evaluasi';
   if(sub)sub.textContent="Susun pertanyaan evaluasi secara vertikal agar mudah diisi oleh staf.";
   if(cancelBtn)cancelBtn.classList.add("hidden");
   if(submitBtn)submitBtn.innerHTML='<i class="fa-solid fa-paper-plane"></i> Publikasikan Evaluasi';
   $("hrdEvalCreateForm")?.reset();
+  if($("hrdEvalDueDate"))$("hrdEvalDueDate").value="";
+  const optFalse=document.querySelector('input[name="hrdEvalMandatory"][value="false"]');
+  if(optFalse)optFalse.checked=true;
+  window.updateHrdMandatoryHint();
+  window.onHrdEvalTargetChange();
   const list=$("hrdEvalQuestionList");if(!list)return;
   list.replaceChildren(createQuestionRow({type:"scale",required:true}));
   renumberQuestions();
@@ -162,16 +224,22 @@
  function startEditHrdEvaluation(form){
   if(!form)return;
   editingFormId=form.id;
+  selectedTargetUserIds=new Set(Array.isArray(form.targetUserIds)?form.targetUserIds:[]);
   showHrdView("overview");
   const title=$("hrdEvalBuilderTitle"),sub=$("hrdEvalBuilderSubtitle"),cancelBtn=$("hrdEvalCancelEditBtn"),submitBtn=$("hrdEvalSubmitBtn");
   if(title)title.innerHTML='<i class="fa-solid fa-pen-to-square"></i> Edit Kuesioner Evaluasi';
-  if(sub)sub.textContent="Perbarui judul, deskripsi, target, atau pertanyaan. ID pertanyaan lama dipertahankan agar jawaban sebelumnya tetap terhubung.";
+  if(sub)sub.textContent="Perbarui judul, deskripsi, target, kewajiban, atau pertanyaan. ID pertanyaan lama dipertahankan agar jawaban sebelumnya tetap terhubung.";
   if(cancelBtn)cancelBtn.classList.remove("hidden");
   if(submitBtn)submitBtn.innerHTML='<i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan Evaluasi';
   syncTargetDivisionOptions();
   if($("hrdEvalTitle"))$("hrdEvalTitle").value=form.title||"";
   if($("hrdEvalTarget"))$("hrdEvalTarget").value=form.targetDivision||"ALL";
   if($("hrdEvalDescription"))$("hrdEvalDescription").value=form.description||"";
+  if($("hrdEvalDueDate"))$("hrdEvalDueDate").value=form.dueDate||"";
+  const mRadio=document.querySelector('input[name="hrdEvalMandatory"][value="'+(form.mandatory?"true":"false")+'"]');
+  if(mRadio)mRadio.checked=true;
+  window.updateHrdMandatoryHint();
+  window.onHrdEvalTargetChange();
   const list=$("hrdEvalQuestionList");
   if(list){
    const qs=Array.isArray(form.questions)&&form.questions.length?form.questions:[{type:"scale",required:true}];
@@ -192,7 +260,11 @@
   if(!currentUser||currentUser.role!=="HRD"){toast("Hanya HRD yang dapat mengelola evaluasi.","error");return;}
   const title=$("hrdEvalTitle")?.value.trim()||"";
   const targetDivision=$("hrdEvalTarget")?.value||"ALL";
+  const targetUserIds=targetDivision==="SELECTED"?[...selectedTargetUserIds]:[];
+  const mandatory=document.querySelector('input[name="hrdEvalMandatory"]:checked')?.value==="true";
+  const dueDate=$("hrdEvalDueDate")?.value||null;
   const description=$("hrdEvalDescription")?.value.trim()||"";
+  if(targetDivision==="SELECTED"&&!targetUserIds.length){toast("Pilih minimal satu staf target.","error");return;}
   const rows=Array.from($("hrdEvalQuestionList")?.children||[]);
   const questions=rows.map(row=>{
    const id=row.dataset.questionId||undefined;
@@ -211,7 +283,9 @@
   if(button){button.disabled=true;button.setAttribute("aria-busy","true");}
   try{
    const action=editingFormId?"updateEvaluationForm":"createEvaluationForm";
-   const payload=editingFormId?{formId:editingFormId,title,description,targetDivision,questions}:{title,description,targetDivision,questions};
+   const payload=editingFormId
+    ?{formId:editingFormId,title,description,targetDivision,targetUserIds,mandatory,dueDate,questions}
+    :{title,description,targetDivision,targetUserIds,mandatory,dueDate,questions};
    const result=await cloudPost(action,payload,1);
    if(!result?.ok)throw new Error(result?.error||"Evaluasi gagal disimpan.");
    const wasEditing=Boolean(editingFormId);
@@ -362,7 +436,7 @@
    const active=form.status==="active";
    return '<article class="eval-q-card is-clickable" data-form-id="'+esc(form.id)+'">'+
     '<div class="eval-q-card-head"><div>'+
-     '<div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+qTotal+' Pertanyaan</span></div>'+
+     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,form.targetUserIds?.length))+'</span><span class="complaint-category">'+qTotal+' Pertanyaan</span></div>'+
      '<h4 class="eval-q-card-title">'+esc(form.title)+'</h4>'+
      '<div class="eval-q-card-meta"><span>Dibuat '+esc(fmtDate(form.createdAt))+'</span><span>&bull;</span><span>Oleh '+esc(form.creatorName||"HRD")+'</span></div>'+
     '</div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
@@ -624,7 +698,7 @@
     '</div></div>'+
    '<section class="section-card">'+
     '<div class="eval-q-card-head"><div>'+
-     '<div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+questions.length+' Pertanyaan</span><span class="complaint-category">'+selesai+' / '+total+' Selesai</span></div>'+
+     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision,form.targetUserIds?.length))+'</span><span class="complaint-category">'+questions.length+' Pertanyaan</span><span class="complaint-category">'+selesai+' / '+total+' Selesai</span></div>'+
      '<h3 style="margin:8px 0 4px;font-size:20px;color:#0f172a;">'+esc(form.title)+'</h3>'+
      '<div class="eval-q-card-meta"><span>Dibuat '+esc(fmtDate(form.createdAt))+'</span><span>&bull;</span><span>Oleh '+esc(form.creatorName||"HRD")+'</span></div>'+
     '</div><span class="eval-q-status '+(active?"active":"closed")+'">'+(active?"Aktif":"Ditutup")+'</span></div>'+
@@ -734,25 +808,186 @@
  }
 
  /* =========================================================
-    STAF VIEW (SIMPAN DRAFT / PROSES + KIRIM / SELESAI)
+    STAF VIEW (CARD LIST, DRAFT/PROSES, SUBMIT, & MANDATORY LOCK)
  ========================================================= */
+ function isMandatoryLocked(){
+  return Boolean(currentUser&&currentUser.role==="STAF"&&pendingMandatoryList.length>0);
+ }
+ function syncLockBodyClass(){
+  const locked=isMandatoryLocked();
+  document.body.classList.toggle("nev-mandatory-locked",locked);
+  if(locked&&typeof window.toggleSidebar==="function")window.toggleSidebar(false);
+ }
+ function pushLockHistory(){
+  try{
+   if(!history.state||!history.state.nevMandatoryLock){
+    history.pushState({nevMandatoryLock:true},"",window.location.href);
+   }
+  }catch(_){}
+ }
+ function removeMandatoryModal(){
+  $("mandatoryEvalModal")?.remove();
+ }
+ function removeCompleteModal(){
+  $("evalCompleteModal")?.remove();
+ }
+ function renderMandatoryModal(){
+  if(!isMandatoryLocked()){removeMandatoryModal();return;}
+  const first=pendingMandatoryList[0];
+  const remaining=pendingMandatoryList.length;
+  const isProses=first.myStatus==="proses";
+  const statusText=isProses
+   ?"PROSES ("+(first.answeredCount||0)+"/"+(first.totalQuestions||first.questionCount||0)+")"
+   :"BELUM DIISI";
+  const countHtml=remaining>1
+   ?'<div class="mandatory-eval-count"><i class="fa-solid fa-layer-group"></i> Masih terdapat '+remaining+' evaluasi wajib yang harus diselesaikan.</div>'
+   :"";
+  const dueHtml=first.dueDate
+   ?'<div class="mandatory-eval-meta-item"><span>Tenggat Waktu</span><strong style="color:#b91c1c;">'+esc(fmtDateOnly(first.dueDate))+'</strong></div>'
+   :"";
+  let modal=$("mandatoryEvalModal");
+  if(!modal){
+   modal=document.createElement("div");
+   modal.id="mandatoryEvalModal";
+   modal.className="mandatory-eval-backdrop";
+   modal.setAttribute("role","alertdialog");
+   modal.setAttribute("aria-modal","true");
+   modal.setAttribute("aria-labelledby","mandatoryEvalTitle");
+   modal.addEventListener("click",e=>{e.stopPropagation();});
+   document.body.appendChild(modal);
+  }
+  modal.innerHTML=
+   '<div class="mandatory-eval-card">'+
+    '<div class="mandatory-eval-icon"><i class="fa-solid fa-clipboard-check"></i></div>'+
+    '<h2 id="mandatoryEvalTitle">Evaluasi Wajib!</h2>'+
+    '<p class="mandatory-eval-desc">Ada evaluasi dari HRD yang harus kamu selesaikan sebelum dapat menggunakan seluruh fitur NEV Absenku.</p>'+
+    countHtml+
+    '<div class="mandatory-eval-info">'+
+     '<div class="mandatory-eval-info-title">'+esc(first.title||"Evaluasi HRD")+'</div>'+
+     '<div class="mandatory-eval-meta-grid">'+
+      '<div class="mandatory-eval-meta-item"><span>Pembuat</span><strong>'+esc(first.creatorName||"Admin HRD")+'</strong></div>'+
+      '<div class="mandatory-eval-meta-item"><span>Dipublikasikan</span><strong>'+esc(fmtDateOnly(first.createdAt?String(first.createdAt).slice(0,10):""))+'</strong></div>'+
+      '<div class="mandatory-eval-meta-item"><span>Jumlah Pertanyaan</span><strong>'+(first.questionCount||first.totalQuestions||0)+' Pertanyaan</strong></div>'+
+      '<div class="mandatory-eval-meta-item"><span>Status Pengisian</span><strong style="color:'+(isProses?"#b45309":"#b91c1c")+';">'+esc(statusText)+'</strong></div>'+
+      dueHtml+
+     '</div>'+
+    '</div>'+
+    '<button type="button" class="btn btn-primary mandatory-eval-cta" id="mandatoryEvalStartBtn">'+(isProses?'<i class="fa-solid fa-pen-to-square"></i> LANJUTKAN EVALUASI':'<i class="fa-solid fa-clipboard-list"></i> ISI EVALUASI SEKARANG')+'</button>'+
+    '<button type="button" class="mandatory-eval-logout" id="mandatoryEvalLogoutBtn"><i class="fa-solid fa-right-from-bracket"></i> Keluar (Logout)</button>'+
+    '<p class="mandatory-eval-foot">Evaluasi ini wajib diselesaikan dan tidak dapat dilewati.</p>'+
+   '</div>';
+  $("mandatoryEvalStartBtn")?.addEventListener("click",async()=>{
+   mandatoryModalDismissedForFill=true;
+   removeMandatoryModal();
+   activeStafFormId=first.id;
+   activeStafMode="fill";
+   if(typeof window.showPage==="function")window.showPage("staf-evaluations");
+   await window.loadStafEvaluations({openFormId:first.id,openMode:"fill"});
+  });
+  $("mandatoryEvalLogoutBtn")?.addEventListener("click",()=>{
+   if(typeof window.logout==="function")window.logout();
+  });
+ }
+ function showEvalCompleteModal(){
+  removeCompleteModal();
+  const modal=document.createElement("div");
+  modal.id="evalCompleteModal";
+  modal.className="mandatory-eval-backdrop";
+  modal.setAttribute("role","dialog");
+  modal.setAttribute("aria-modal","true");
+  modal.setAttribute("aria-labelledby","evalCompleteTitle");
+  modal.innerHTML=
+   '<div class="mandatory-eval-card">'+
+    '<div class="mandatory-eval-icon is-success"><i class="fa-solid fa-circle-check"></i></div>'+
+    '<h2 id="evalCompleteTitle">Evaluasi Berhasil Dikirim!</h2>'+
+    '<p class="mandatory-eval-desc">Terima kasih telah menyelesaikan evaluasi. Seluruh fitur NEV Absenku sekarang dapat digunakan kembali.</p>'+
+    '<button type="button" class="btn btn-primary mandatory-eval-cta" id="evalCompleteDashBtn"><i class="fa-solid fa-house"></i> KEMBALI KE DASHBOARD</button>'+
+   '</div>';
+  document.body.appendChild(modal);
+  $("evalCompleteDashBtn")?.addEventListener("click",async()=>{
+   const btn=$("evalCompleteDashBtn");
+   if(btn){btn.disabled=true;btn.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Membuka Dashboard…';}
+   try{
+    if(typeof window.fetchCloudAll==="function")await window.fetchCloudAll();
+    if(typeof window.renderAll==="function")window.renderAll();
+   }catch(_){}
+   removeCompleteModal();
+   if(typeof window.showPage==="function")window.showPage("staf-dashboard");
+  });
+ }
+ function setPendingMandatory(list,opts={}){
+  const items=Array.isArray(list)?list.filter(Boolean):[];
+  if(!currentUser||currentUser.role!=="STAF"||items.length===0){
+   clearMandatory();
+   return;
+  }
+  const wasLocked=isMandatoryLocked();
+  pendingMandatoryList=items;
+  window.__nevInitialMandatory=items;
+  if(!wasLocked)pushLockHistory();
+  syncLockBodyClass();
+  if(opts.showModal!==false){
+   mandatoryModalDismissedForFill=false;
+   renderMandatoryModal();
+  }else if(!mandatoryModalDismissedForFill){
+   renderMandatoryModal();
+  }
+ }
+ function clearMandatory(){
+  pendingMandatoryList=[];
+  mandatoryModalDismissedForFill=false;
+  window.__nevInitialMandatory=[];
+  removeMandatoryModal();
+  syncLockBodyClass();
+ }
+ function onMandatoryBlocked(list){
+  const items=Array.isArray(list)?list.filter(Boolean):[];
+  if(items.length===0)return;
+  const onFillPage=document.getElementById("page-staf-evaluations")?.classList.contains("active")&&activeStafMode==="fill";
+  setPendingMandatory(items,{showModal:!onFillPage});
+ }
+ document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&isMandatoryLocked()&&$("mandatoryEvalModal")){
+   e.preventDefault();
+   e.stopPropagation();
+  }
+ },true);
+ window.addEventListener("popstate",()=>{
+  if(!isMandatoryLocked())return;
+  pushLockHistory();
+  const onEvalPage=document.getElementById("page-staf-evaluations")?.classList.contains("active");
+  if(!onEvalPage&&typeof window.showPage==="function")window.showPage("staf-evaluations");
+  if(!mandatoryModalDismissedForFill||!onEvalPage){
+   mandatoryModalDismissedForFill=false;
+   renderMandatoryModal();
+  }
+ });
+ window.NEVMandatoryEval={
+  isLocked:isMandatoryLocked,
+  getPending:()=>pendingMandatoryList.slice(),
+  setPending:setPendingMandatory,
+  handleBlocked:onMandatoryBlocked,
+  ensureModal:()=>{if(isMandatoryLocked()){mandatoryModalDismissedForFill=false;renderMandatoryModal();}},
+  clear:clearMandatory
+ };
+
  function renderStafField(formId,q,idx,existingAnswer){
   const name="eval_"+formId+"_"+q.id,req=q.required!==false;
   const reqMark=req?'<em>*</em>':" <small>(opsional)</small>";
   const existingVal=existingAnswer?.value;
   if(q.type==="scale"){
-   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="scale" data-q-req="'+req+'"><div class="eval-q-field-label">'+(idx+1)+'. '+esc(q.label)+reqMark+'</div><div class="eval-q-scale-row">'+[1,2,3,4,5].map(n=>{
+   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="scale" data-q-req="'+req+'"><div class="eval-q-field-label">Pertanyaan '+(idx+1)+': '+esc(q.label)+reqMark+'</div><div class="eval-q-scale-row">'+[1,2,3,4,5].map(n=>{
     const checked=Number(existingVal)===n?" checked":"";
     return '<label class="eval-q-scale-opt"><input type="radio" name="'+esc(name)+'" value="'+n+'"'+checked+(req&&n===1?" required":"")+'><strong>'+n+'</strong><small style="font-size:9.5px;font-weight:500">'+scaleHints[n-1]+'</small></label>';
    }).join("")+'</div></div>';
   }
   if(q.type==="choice"){
-   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="choice" data-q-req="'+req+'"><div class="eval-q-field-label">'+(idx+1)+'. '+esc(q.label)+reqMark+'</div><div class="eval-q-choice-list">'+(q.options||[]).map((opt,oIdx)=>{
+   return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="choice" data-q-req="'+req+'"><div class="eval-q-field-label">Pertanyaan '+(idx+1)+': '+esc(q.label)+reqMark+'</div><div class="eval-q-choice-list">'+(q.options||[]).map((opt,oIdx)=>{
     const checked=String(existingVal||"")===String(opt)?" checked":"";
     return '<label class="eval-q-choice-opt"><input type="radio" name="'+esc(name)+'" value="'+esc(opt)+'"'+checked+(req&&oIdx===0?" required":"")+'><strong class="eval-q-choice-letter">'+(letters[oIdx]?letters[oIdx]+".":"")+'</strong><span>'+esc(opt)+'</span></label>';
    }).join("")+'</div></div>';
   }
-  return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="text" data-q-req="'+req+'"><label class="eval-q-field-label" for="'+esc(name)+'">'+(idx+1)+'. '+esc(q.label)+reqMark+'</label><textarea id="'+esc(name)+'" class="form-control eval-q-textarea" rows="3" maxlength="2000" placeholder="Tulis jawaban Anda…"'+(req?" required":"")+'>'+esc(existingVal||"")+'</textarea></div>';
+  return '<div class="eval-q-field" data-q-id="'+esc(q.id)+'" data-q-type="text" data-q-req="'+req+'"><label class="eval-q-field-label" for="'+esc(name)+'">Pertanyaan '+(idx+1)+': '+esc(q.label)+reqMark+'</label><textarea id="'+esc(name)+'" class="form-control eval-q-textarea" rows="3" maxlength="2000" placeholder="Tulis jawaban Anda…"'+(req?" required":"")+'>'+esc(existingVal||"")+'</textarea></div>';
  }
 
  function collectFormAnswers(formEl){
@@ -765,80 +1000,277 @@
   });
  }
 
- window.loadStafEvaluations=async function(){
+ function countAnsweredForForm(form,resp){
+  const qs=Array.isArray(form?.questions)?form.questions:[];
+  const reqQs=qs.filter(q=>q.required!==false);
+  const ans=Array.isArray(resp?.answers)?resp.answers:[];
+  const answered=qs.filter(q=>isNonEmptyAnswer(ans.find(a=>a.questionId===q.id))).length;
+  const reqAnswered=reqQs.filter(q=>isNonEmptyAnswer(ans.find(a=>a.questionId===q.id))).length;
+  return {answered,total:qs.length,reqAnswered,reqTotal:reqQs.length};
+ }
+
+ function updateStafSummary(){
+  const wrap=$("stafEvalSummary");if(!wrap)return;
+  if(activeStafMode!=="list"||!stafForms.length){wrap.innerHTML="";wrap.classList.add("hidden");return;}
+  wrap.classList.remove("hidden");
+  const total=stafForms.length;
+  const belum=stafForms.filter(f=>respStatus(f.myResponse)==="belum").length;
+  const proses=stafForms.filter(f=>respStatus(f.myResponse)==="proses").length;
+  const selesai=stafForms.filter(f=>respStatus(f.myResponse)==="selesai").length;
+  wrap.innerHTML=
+   '<div class="eval-q-stat-card is-total"><span>Total Evaluasi</span><strong>'+total+'</strong><small>Ditujukan kepada Anda</small></div>'+
+   '<div class="eval-q-stat-card is-belum"><span>Belum Diisi</span><strong>'+belum+'</strong><small>Menunggu pengisian</small></div>'+
+   '<div class="eval-q-stat-card is-proses"><span>Proses</span><strong>'+proses+'</strong><small>Draft tersimpan</small></div>'+
+   '<div class="eval-q-stat-card is-selesai"><span>Selesai</span><strong>'+selesai+'</strong><small>Berhasil dikirim</small></div>';
+ }
+
+ window.loadStafEvaluations=async function(opts={}){
   if(!currentUser||currentUser.role!=="STAF")return;
   const box=$("stafEvalList");
-  if(box)box.innerHTML='<div class="complaint-empty">Memuat kuesioner evaluasi…</div>';
+  if(box&&!opts.silent)box.innerHTML='<div class="complaint-empty">Memuat kuesioner evaluasi…</div>';
   try{
    const result=await cloudPost("getEvaluationForms",{},1);
    if(!result?.ok)throw new Error(result?.error||"Kuesioner evaluasi tidak dapat dimuat.");
    stafForms=Array.isArray(result.forms)?result.forms:[];
+   const pending=Array.isArray(result.mandatoryEvaluations)?result.mandatoryEvaluations:[];
+   if(pending.length>0){
+    const openingForm=Boolean(opts.openFormId)||activeStafMode==="fill";
+    setPendingMandatory(pending,{showModal:!openingForm});
+   }else{
+    clearMandatory();
+   }
+   if(opts.openFormId){
+    activeStafFormId=opts.openFormId;
+    activeStafMode=opts.openMode||"fill";
+   }else if(activeStafFormId&&!stafForms.some(f=>f.id===activeStafFormId)){
+    activeStafFormId=null;
+    activeStafMode="list";
+   }
    renderStafEvaluations();
   }catch(error){
    errorBox("stafEvalList","Gagal memuat kuesioner: "+friendlyCloudError(error));
   }
  };
 
- function renderStafEvaluations(){
-  const box=$("stafEvalList");if(!box)return;
-  if(!stafForms.length){box.innerHTML=emptyBox("Belum ada kuesioner evaluasi dari HRD");return;}
-  box.innerHTML=stafForms.map(form=>{
-   const resp=form.myResponse;
-   const status=respStatus(resp);
-   const badge=status==="selesai"?'<span class="eval-q-status selesai">Selesai</span>':status==="proses"?'<span class="eval-q-status proses">Proses (Draft)</span>':'<span class="eval-q-status todo">Belum Diisi</span>';
-   const answerById=new Map((resp?.answers||[]).map(a=>[a.questionId,a]));
-   return '<article class="eval-q-card" data-form-id="'+esc(form.id)+'">'+
-    '<div class="eval-q-card-head"><div><div class="eval-q-pill-row"><span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+(form.questions?.length||0)+' Pertanyaan</span></div><h4 class="eval-q-card-title">'+esc(form.title)+'</h4><span class="eval-q-card-meta">Dari '+esc(form.creatorName||"HRD")+' · '+esc(fmtDate(form.createdAt))+'</span></div>'+badge+'</div>'+
-    (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
-    (status==="selesai"
-     ?'<div class="eval-q-answer-list"><div class="complaint-awaiting" style="margin:0">Dikirim pada '+esc(fmtDate(resp.submittedAt))+'</div>'+(resp.answers||[]).map((ans,idx)=>'<div class="eval-q-answer-item"><b>Pertanyaan '+(idx+1)+': '+esc(ans.label)+'</b><span>'+esc(formatAnswerDisplay(ans,form))+'</span></div>').join("")+'</div>'
-     :(form.status==="closed"
-       ?'<div class="complaint-awaiting">Evaluasi ini sudah ditutup oleh HRD.</div>'
-       :'<form class="eval-q-fill-form" data-form-id="'+esc(form.id)+'">'+
-         (status==="proses"&&resp.updatedAt?'<div class="hrd-review-note"><i class="fa-regular fa-clock"></i><span>Draft terakhir disimpan pada <strong>'+esc(fmtDate(resp.updatedAt))+'</strong>. Lanjutkan pengisian lalu tekan <strong>Kirim Jawaban Evaluasi</strong>.</span></div>':'')+
-         (form.questions||[]).map((q,idx)=>renderStafField(form.id,q,idx,answerById.get(q.id))).join("")+
-         '<div class="eval-q-staf-actions">'+
-          '<button type="button" class="btn btn-outline eval-btn-draft"><i class="fa-solid fa-floppy-disk"></i> Simpan Draft</button>'+
-          '<button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Kirim Jawaban Evaluasi</button>'+
-         '</div></form>'))+
+ function renderStafDetailFill(box,form){
+  const resp=form.myResponse;
+  const status=respStatus(resp);
+  const prog=countAnsweredForForm(form,resp);
+  const answerById=new Map((resp?.answers||[]).map(a=>[a.questionId,a]));
+  const statusBadge=status==="selesai"
+   ?'<span class="eval-q-status selesai">SELESAI</span>'
+   :status==="proses"
+    ?'<span class="eval-q-status proses">PROSES</span>'
+    :'<span class="eval-q-status belum">BELUM DIISI</span>';
+  const backHtml='<div class="eval-q-back-bar"><button type="button" class="btn btn-outline" id="stafEvalBackBtn"><i class="fa-solid fa-arrow-left"></i> Kembali ke Daftar Evaluasi</button></div>';
+  const headHtml=
+   '<div class="eval-q-card-head"><div>'+
+    '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+prog.total+' Pertanyaan</span></div>'+
+    '<h4 class="eval-q-card-title" style="margin-top:8px;font-size:18px;">'+esc(form.title)+'</h4>'+
+    '<span class="eval-q-card-meta">Dari '+esc(form.creatorName||"Admin HRD")+' · '+esc(fmtDate(form.createdAt))+'</span>'+
+   '</div>'+statusBadge+'</div>'+
+   (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'');
+
+  if(activeStafMode==="view"||status==="selesai"){
+   const qs=Array.isArray(form.questions)?form.questions:[];
+   box.innerHTML=backHtml+
+    '<article class="eval-q-fill-card">'+headHtml+
+     '<div class="complaint-awaiting" style="margin:0"><i class="fa-solid fa-circle-check"></i> Dikirim pada <strong>'+esc(fmtDate(resp?.submittedAt))+'</strong> &bull; '+prog.answered+'/'+prog.total+' pertanyaan terjawab.</div>'+
+     '<div class="eval-q-staf-field-readonly">'+qs.map((q,idx)=>{
+      const ans=answerById.get(q.id);
+      const answered=isNonEmptyAnswer(ans);
+      return '<div class="hrd-qa-item"><div class="hrd-qa-header"><div class="hrd-qa-q"><span class="hrd-qa-num">Pertanyaan '+(idx+1)+'</span><span>'+esc(q.label)+'</span></div><span class="hrd-qa-type">'+esc(typeLabel(q.type))+'</span></div>'+
+       '<div class="hrd-qa-a"><span class="hrd-qa-a-label">Jawaban Anda</span>'+(answered?esc(formatAnswerDisplay(ans,form)):'<span style="color:#94a3b8;font-style:italic;">Tidak dijawab</span>')+'</div></div>';
+     }).join("")+'</div>'+
+    '</article>';
+   $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
+   return;
+  }
+
+  if(form.status==="closed"){
+   box.innerHTML=backHtml+'<article class="eval-q-fill-card">'+headHtml+'<div class="complaint-awaiting">Evaluasi ini sudah ditutup oleh HRD.</div></article>';
+   $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
+   return;
+  }
+
+  box.innerHTML=backHtml+
+   '<article class="eval-q-fill-card" data-form-id="'+esc(form.id)+'">'+headHtml+
+    (form.mandatory?'<div class="eval-q-staf-lock-note"><i class="fa-solid fa-lock"></i><span><strong>Evaluasi Wajib:</strong> Selesaikan seluruh pertanyaan wajib dan tekan <strong>Kirim Jawaban Evaluasi</strong> untuk membuka seluruh fitur NEV Absenku.</span></div>':'')+
+    (status==="proses"&&resp?.updatedAt?'<div class="hrd-review-note"><i class="fa-regular fa-clock"></i><span>Draft terakhir disimpan pada <strong>'+esc(fmtDate(resp.updatedAt))+'</strong> ('+prog.answered+'/'+prog.total+' terisi). Lanjutkan pengisian lalu tekan <strong>Kirim Jawaban Evaluasi</strong>.</span></div>':'')+
+    '<div id="stafEvalSubmitError"></div>'+
+    '<form class="eval-q-fill-form" id="stafEvalActiveForm" data-form-id="'+esc(form.id)+'">'+
+     (form.questions||[]).map((q,idx)=>renderStafField(form.id,q,idx,answerById.get(q.id))).join("")+
+     '<div class="eval-q-staf-actions">'+
+      '<button type="button" class="btn btn-outline eval-btn-draft" id="stafEvalDraftBtn"><i class="fa-solid fa-floppy-disk"></i> Simpan Draft</button>'+
+      '<button type="submit" class="btn btn-primary" id="stafEvalSubmitBtn"><i class="fa-solid fa-paper-plane"></i> Kirim Jawaban Evaluasi</button>'+
+     '</div>'+
+    '</form>'+
    '</article>';
-  }).join("");
 
-  box.querySelectorAll(".eval-btn-draft").forEach(btn=>btn.addEventListener("click",async()=>{
-   const formEl=btn.closest(".eval-q-fill-form");
+  $("stafEvalBackBtn")?.addEventListener("click",()=>{activeStafFormId=null;activeStafMode="list";renderStafEvaluations();});
+
+  const formEl=$("stafEvalActiveForm");
+  const draftBtn=$("stafEvalDraftBtn");
+  const submitBtn=$("stafEvalSubmitBtn");
+  const errWrap=$("stafEvalSubmitError");
+
+  draftBtn?.addEventListener("click",async()=>{
    if(!formEl)return;
-   const formId=formEl.dataset.formId;
    const answers=collectFormAnswers(formEl);
-   btn.disabled=true;
+   draftBtn.disabled=true;
+   if(errWrap)errWrap.innerHTML="";
    try{
-    const res=await cloudPost("saveEvaluationDraft",{formId,answers},1);
+    const res=await cloudPost("saveEvaluationDraft",{formId:form.id,answers},1);
     if(!res?.ok)throw new Error(res?.error||"Draft gagal disimpan.");
+    const idx=stafForms.findIndex(f=>f.id===form.id);
+    if(idx>=0)stafForms[idx]={...stafForms[idx],myResponse:res.response};
+    const pIdx=pendingMandatoryList.findIndex(p=>p.id===form.id);
+    if(pIdx>=0){
+     const pCount=countAnsweredForForm(form,res.response);
+     pendingMandatoryList[pIdx]={...pendingMandatoryList[pIdx],myStatus:"proses",answeredCount:pCount.answered,totalQuestions:pCount.total};
+    }
     toast("Draft evaluasi disimpan. Anda dapat melanjutkannya nanti.","success");
-    await loadStafEvaluations();
+    renderStafEvaluations();
    }catch(error){
-    toast("Gagal menyimpan draft: "+friendlyCloudError(error),"error");
-   }finally{if(btn.isConnected)btn.disabled=false;}
-  }));
+    const msg=friendlyCloudError(error);
+    toast("Gagal menyimpan draft: "+msg,"error");
+    if(errWrap)errWrap.innerHTML='<div class="eval-q-staf-retry"><span><i class="fa-solid fa-triangle-exclamation"></i> Draft gagal disimpan: '+esc(msg)+'. Jawaban Anda tetap aman di formulir.</span></div>';
+   }finally{if(draftBtn.isConnected)draftBtn.disabled=false;}
+  });
 
-  box.querySelectorAll(".eval-q-fill-form").forEach(formEl=>formEl.addEventListener("submit",async event=>{
-   event.preventDefault();
-   const formId=formEl.dataset.formId;
+  const doSubmit=async()=>{
+   if(!formEl||!formEl.reportValidity())return;
    if(!formEl.dataset.pendingRequestId){
     const uid=window.crypto?.randomUUID?window.crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2);
     formEl.dataset.pendingRequestId="EVR-"+uid;
    }
+   const wasLocked=isMandatoryLocked();
    const answers=collectFormAnswers(formEl);
-   const btn=formEl.querySelector("button[type=submit]");
-   if(btn){btn.disabled=true;btn.setAttribute("aria-busy","true");}
+   if(submitBtn){submitBtn.disabled=true;submitBtn.setAttribute("aria-busy","true");}
+   if(draftBtn)draftBtn.disabled=true;
+   if(errWrap)errWrap.innerHTML="";
    try{
-    const res=await cloudPost("submitEvaluationResponse",{requestId:formEl.dataset.pendingRequestId,formId,answers},1);
+    const res=await cloudPost("submitEvaluationResponse",{requestId:formEl.dataset.pendingRequestId,formId:form.id,answers},1);
     if(!res?.ok)throw new Error(res?.error||"Jawaban evaluasi gagal dikirim.");
     delete formEl.dataset.pendingRequestId;
-    toast("Terima kasih, jawaban evaluasi Anda berhasil dikirim.","success");
-    await loadStafEvaluations();
+    const nextPending=Array.isArray(res.mandatoryEvaluations)
+     ?res.mandatoryEvaluations
+     :pendingMandatoryList.filter(p=>p.id!==form.id);
+    const fIdx=stafForms.findIndex(f=>f.id===form.id);
+    if(fIdx>=0)stafForms[fIdx]={...stafForms[fIdx],myResponse:res.response};
+    if(nextPending.length>0){
+     setPendingMandatory(nextPending,{showModal:false});
+     mandatoryModalDismissedForFill=true;
+     removeMandatoryModal();
+     const nextId=nextPending[0].id;
+     toast("Evaluasi berhasil dikirim! Membuka evaluasi wajib berikutnya ("+nextPending.length+" tersisa).","success");
+     await window.loadStafEvaluations({openFormId:nextId,openMode:"fill",silent:true});
+    }else if(wasLocked){
+     clearMandatory();
+     activeStafFormId=null;
+     activeStafMode="list";
+     renderStafEvaluations();
+     showEvalCompleteModal();
+    }else{
+     clearMandatory();
+     activeStafFormId=null;
+     activeStafMode="list";
+     toast("Terima kasih, jawaban evaluasi Anda berhasil dikirim.","success");
+     renderStafEvaluations();
+    }
    }catch(error){
-    toast("Gagal mengirim jawaban: "+friendlyCloudError(error),"error");
-   }finally{if(btn&&btn.isConnected){btn.disabled=false;btn.removeAttribute("aria-busy");}}
+    const msg=friendlyCloudError(error);
+    toast("Gagal mengirim jawaban: "+msg,"error");
+    if(errWrap){
+     errWrap.innerHTML='<div class="eval-q-staf-retry"><span><i class="fa-solid fa-wifi"></i> Gagal mengirim jawaban: '+esc(msg)+'. Status belum berubah dan jawaban Anda tetap tersimpan di halaman ini.</span><button type="button" class="btn btn-primary" id="stafEvalRetryBtn"><i class="fa-solid fa-rotate-right"></i> Coba Lagi</button></div>';
+     $("stafEvalRetryBtn")?.addEventListener("click",doSubmit);
+    }
+   }finally{
+    if(submitBtn&&submitBtn.isConnected){submitBtn.disabled=false;submitBtn.removeAttribute("aria-busy");}
+    if(draftBtn&&draftBtn.isConnected)draftBtn.disabled=false;
+   }
+  };
+
+  formEl?.addEventListener("submit",event=>{
+   event.preventDefault();
+   doSubmit();
+  });
+ }
+
+ function renderStafEvaluations(){
+  const box=$("stafEvalList");if(!box)return;
+  updateStafSummary();
+  if(!stafForms.length){
+   box.className="eval-q-list-grid";
+   box.innerHTML=emptyBox("Belum ada kuesioner evaluasi dari HRD","Evaluasi yang ditujukan kepada Anda akan tampil di sini.");
+   return;
+  }
+  if(activeStafFormId&&(activeStafMode==="fill"||activeStafMode==="view")){
+   const active=stafForms.find(f=>f.id===activeStafFormId);
+   if(active){
+    box.className="eval-q-detail-wrap";
+    renderStafDetailFill(box,active);
+    return;
+   }
+   activeStafFormId=null;
+   activeStafMode="list";
+   updateStafSummary();
+  }
+  box.className="eval-q-list-grid";
+  box.innerHTML=stafForms.map(form=>{
+   const resp=form.myResponse;
+   const status=respStatus(resp);
+   const prog=countAnsweredForForm(form,resp);
+   const pct=prog.total?Math.round(prog.answered/prog.total*100):0;
+   const fillCls=status==="selesai"?"is-selesai":status==="proses"?"is-proses":"";
+   const badge=status==="selesai"
+    ?'<span class="eval-q-status selesai">SELESAI</span>'
+    :status==="proses"
+     ?'<span class="eval-q-status proses">PROSES</span>'
+     :'<span class="eval-q-status belum">BELUM DIISI</span>';
+   let footLeft='<small>Belum ada aktivitas pengisian</small>';
+   let actionHtml='<button type="button" class="btn btn-primary eval-staf-open-btn" data-mode="fill"><i class="fa-solid fa-clipboard-list"></i> Isi Evaluasi</button>';
+   if(status==="selesai"){
+    footLeft='<small><i class="fa-solid fa-circle-check" style="color:#15803d;"></i> Dikirim '+esc(fmtDate(resp?.submittedAt))+'</small>';
+    actionHtml='<button type="button" class="btn btn-outline eval-staf-open-btn" data-mode="view"><i class="fa-solid fa-eye"></i> Lihat Jawaban</button>';
+   }else if(form.status==="closed"){
+    footLeft='<small><i class="fa-solid fa-lock"></i> Evaluasi ditutup oleh HRD</small>';
+    actionHtml='<span class="eval-q-status closed">Ditutup</span>';
+   }else if(status==="proses"){
+    footLeft='<small><i class="fa-regular fa-clock" style="color:#b45309;"></i> Diperbarui '+esc(fmtDate(resp?.updatedAt))+'</small>';
+    actionHtml='<button type="button" class="btn btn-primary eval-staf-open-btn" data-mode="fill"><i class="fa-solid fa-pen-to-square"></i> Lanjutkan Evaluasi</button>';
+   }
+   return '<article class="eval-q-card" data-form-id="'+esc(form.id)+'">'+
+    '<div class="eval-q-card-head"><div>'+
+     '<div class="eval-q-pill-row">'+mandatoryBadgeHtml(form)+dueDateBadgeHtml(form)+'<span class="complaint-category">'+esc(targetLabel(form.targetDivision))+'</span><span class="complaint-category">'+prog.total+' Pertanyaan</span></div>'+
+     '<h4 class="eval-q-card-title" style="margin-top:8px;">'+esc(form.title)+'</h4>'+
+     '<div class="eval-q-card-meta"><span>Dari '+esc(form.creatorName||"Admin HRD")+'</span><span>&bull;</span><span>'+esc(fmtDateOnly(form.createdAt?String(form.createdAt).slice(0,10):""))+'</span></div>'+
+    '</div>'+badge+'</div>'+
+    (form.description?'<p class="eval-q-desc">'+esc(form.description)+'</p>':'')+
+    '<div class="eval-q-prog-wrap" style="max-width:none;">'+
+     '<div class="eval-q-prog-meta"><span>Progres: <strong>'+prog.answered+'/'+prog.total+'</strong> terjawab</span><span>'+pct+'%</span></div>'+
+     '<div class="eval-q-prog-track"><div class="eval-q-prog-fill '+fillCls+'" style="width:'+pct+'%"></div></div>'+
+    '</div>'+
+    '<div class="eval-q-card-foot">'+footLeft+actionHtml+'</div>'+
+   '</article>';
+  }).join("");
+
+  box.querySelectorAll(".eval-staf-open-btn").forEach(btn=>btn.addEventListener("click",()=>{
+   const fid=btn.closest(".eval-q-card")?.dataset.formId;
+   const mode=btn.dataset.mode||"fill";
+   if(!fid)return;
+   activeStafFormId=fid;
+   activeStafMode=mode;
+   if(isMandatoryLocked()&&pendingMandatoryList.some(p=>p.id===fid)){
+    mandatoryModalDismissedForFill=true;
+    removeMandatoryModal();
+   }
+   renderStafEvaluations();
+   window.scrollTo({top:0,behavior:"smooth"});
   }));
+ }
+
+ if(Array.isArray(window.__nevInitialMandatory)&&window.__nevInitialMandatory.length>0){
+  setPendingMandatory(window.__nevInitialMandatory,{showModal:true});
  }
 })();

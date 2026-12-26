@@ -53,6 +53,8 @@ const state = {
   sessions: new Map(),
   permits: new Map(),
   attendance: new Map(),
+  evaluation_forms: new Map(),
+  evaluation_responses: new Map(),
   media: new Map(),
   app_settings: new Map([[1, JSON.stringify({ officeLat: null, officeLng: null, radius: 100, geofenceEnabled: false })]]),
   audit_logs: []
